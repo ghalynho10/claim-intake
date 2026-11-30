@@ -29,6 +29,7 @@ from claim_intake.db.engine import make_engine
 from claim_intake.db.urls import checkpointer_conninfo
 from claim_intake.graph.extract import GraphDeps
 from claim_intake.graph.flow import build_graph
+from claim_intake.llm.anthropic_client import AnthropicModelClient
 from claim_intake.llm.client import ModelClient
 from claim_intake.logging import configure, log_event
 
@@ -96,8 +97,13 @@ def create_app(
                 # The class name only: driver messages can name hosts and users.
                 log_event(logger, "startup.sweep_skipped", error_type=type(exc).__name__)
         pool.open(wait=False)
-        if model_client is not None:
-            deps = GraphDeps(model_client=model_client, sessions=sessions, settings=settings)
+        # Tests pass a fake; otherwise the real client, when a key is set.
+        # Without either, the graph stays None and intake answers 503.
+        client = model_client
+        if client is None and settings.anthropic_api_key is not None:
+            client = AnthropicModelClient(settings)
+        if client is not None:
+            deps = GraphDeps(model_client=client, sessions=sessions, settings=settings)
             app.state.graph = build_graph(deps, PostgresSaver(pool))
         yield
         pool.close()
