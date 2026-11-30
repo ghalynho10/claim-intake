@@ -266,7 +266,9 @@ def intake(settings: Settings, sessions: sessionmaker[Session]) -> Iterator[Inta
         def make(*script: ModelReply | ModelCallError, **overrides: object) -> Intake:
             fake = FakeModelClient(list(script))
             app_settings = build_settings(settings.database_url, **overrides)
-            app = create_app(app_settings, model_client=fake, sessions=sessions)
+            app = create_app(
+                app_settings, model_client=fake, sessions=sessions, run_startup_sweep=False
+            )
             client = stack.enter_context(TestClient(app))
             return Intake(client, fake, app)
 

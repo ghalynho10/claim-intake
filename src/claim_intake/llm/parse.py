@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TypeGuard
 
+from claim_intake.db.states import RunOutcome
 from claim_intake.fields import FieldName
 from claim_intake.llm.client import JsonObject
 from claim_intake.llm.prompt import CHOICE_VALUES
@@ -215,6 +216,22 @@ def _field(
     if not spans:
         return ParsedField(name)
     return ParsedField(name, value, tuple(sorted(spans, key=lambda s: (s.start, s.end))))
+
+
+def attempt_outcome(stop_reason: str | None, parsed: ParsedReply) -> RunOutcome:
+    """How a reply ends its attempt, checked in spec order.
+
+    A refusal fails at once; a cut off reply or one with no known field line is
+    attempted again. A cut off reply is never read as 19 absent fields. Any
+    other stop reason is a normal answer.
+    """
+    if stop_reason == "refusal":
+        return RunOutcome.REFUSED
+    if stop_reason == "max_tokens":
+        return RunOutcome.TRUNCATED
+    if parsed.field_lines == 0:
+        return RunOutcome.UNPARSEABLE
+    return RunOutcome.SUCCEEDED
 
 
 def parse_reply(raw: JsonObject, units: Sequence[str]) -> ParsedReply:

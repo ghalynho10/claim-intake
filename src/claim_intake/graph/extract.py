@@ -7,7 +7,7 @@ only that id (checkpoints are stored, and must never carry claim text).
 import logging
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -16,13 +16,14 @@ from claim_intake.db.claims import (
     ExtractionInput,
     FieldResult,
     RunRecord,
+    fail_if_extracting,
     load_extraction_input,
     save_fields,
     save_run,
 )
 from claim_intake.db.states import ClaimStatus, RunOutcome
-from claim_intake.llm.client import ModelClient, ModelReply
-from claim_intake.llm.parse import ParsedReply, parse_reply
+from claim_intake.llm.client import ModelCallError, ModelClient, ModelReply
+from claim_intake.llm.parse import ParsedReply, attempt_outcome, parse_reply
 from claim_intake.llm.prompt import PROMPT_HASH, PROMPT_LABEL
 from claim_intake.logging import log_event
 
@@ -50,9 +51,12 @@ def _run_record(
     attempt: int,
     latency_ms: int,
     outcome: RunOutcome,
-    reply: ModelReply,
+    reply: ModelReply | None = None,
+    error: ModelCallError | None = None,
 ) -> RunRecord:
-    return RunRecord(
+    """The row for one attempt: the reply's columns, or only the error's class
+    name and request id when no reply came back."""
+    common = RunRecord(
         claim_version=source.version,
         attempt=attempt,
         model_requested=settings.extraction_model,
@@ -62,17 +66,24 @@ def _run_record(
         max_tokens=settings.extraction_max_tokens,
         latency_ms=latency_ms,
         outcome=outcome,
-        model_returned=reply.model,
-        input_tokens=reply.input_tokens,
-        output_tokens=reply.output_tokens,
-        stop_reason=reply.stop_reason,
-        request_id=reply.request_id,
-        raw_reply=reply.raw,
     )
+    if reply is not None:
+        return replace(
+            common,
+            model_returned=reply.model,
+            input_tokens=reply.input_tokens,
+            output_tokens=reply.output_tokens,
+            stop_reason=reply.stop_reason,
+            request_id=reply.request_id,
+            raw_reply=reply.raw,
+        )
+    if error is not None:
+        return replace(common, request_id=error.request_id, error_type=error.error_type)
+    return common
 
 
 def _record_attempt(
-    deps: GraphDeps, claim_id: uuid.UUID, run: RunRecord, ignored_lines: int
+    deps: GraphDeps, claim_id: uuid.UUID, run: RunRecord, ignored_lines: int | None
 ) -> None:
     """Save the attempt's row in its own commit, then log it (numbers and names only).
 
@@ -110,11 +121,25 @@ def _log_drops(parsed: ParsedReply) -> None:
         )
 
 
+def _fail(deps: GraphDeps, claim_id: uuid.UUID) -> None:
+    """Transaction 3 on failure: the claim to `failed`, no field rows."""
+    with deps.sessions.begin() as session:
+        fail_if_extracting(session, claim_id)
+    log_event(logger, "extraction.finished", status=ClaimStatus.FAILED.value, found=0, absent=0)
+
+
+def _elapsed_ms(started: float) -> int:
+    return round((time.monotonic() - started) * 1000)
+
+
 def run_extraction(deps: GraphDeps, claim_id: uuid.UUID) -> None:
     """Extract and store the fields, unless the claim has moved past `extracting`.
 
     The guard comes first, so a stray resume or a second invoke can never repeat
-    the paid call.
+    the paid call. Then up to `extraction_max_attempts` attempts, each saved as
+    a run row the moment it ends. A refusal or an API error that survived the
+    SDK's own retries fails the claim at once; a cut off or unparseable reply is
+    attempted again until the attempts run out.
     """
     with deps.sessions() as session:
         source = load_extraction_input(session, claim_id)
@@ -122,23 +147,48 @@ def run_extraction(deps: GraphDeps, claim_id: uuid.UUID) -> None:
         log_event(logger, "extraction.skipped", status=source.status.value)
         return
 
-    attempt = 1
-    started = time.monotonic()
-    reply = deps.model_client.create(source.units)
-    latency_ms = round((time.monotonic() - started) * 1000)
-    parsed = parse_reply(reply.raw, source.units)
-    _log_drops(parsed)
-    run = _run_record(deps.settings, source, attempt, latency_ms, RunOutcome.SUCCEEDED, reply)
-    _record_attempt(deps, claim_id, run, parsed.ignored_lines)
+    settings = deps.settings
+    for attempt in range(1, settings.extraction_max_attempts + 1):
+        started = time.monotonic()
+        try:
+            reply = deps.model_client.create(source.units)
+        except ModelCallError as error:
+            run = _run_record(
+                settings,
+                source,
+                attempt,
+                _elapsed_ms(started),
+                RunOutcome.API_ERROR,
+                error=error,
+            )
+            _record_attempt(deps, claim_id, run, None)
+            _fail(deps, claim_id)
+            return
+        latency_ms = _elapsed_ms(started)
 
-    with deps.sessions.begin() as session:
-        save_fields(session, claim_id, source.document_id, to_results(parsed), len(source.units))
+        parsed = parse_reply(reply.raw, source.units)
+        outcome = attempt_outcome(reply.stop_reason, parsed)
+        run = _run_record(settings, source, attempt, latency_ms, outcome, reply=reply)
+        _record_attempt(deps, claim_id, run, parsed.ignored_lines)
 
-    found = sum(1 for f in parsed.fields if f.found)
-    log_event(
-        logger,
-        "extraction.finished",
-        status=ClaimStatus.PENDING_REVIEW.value,
-        found=found,
-        absent=len(parsed.fields) - found,
-    )
+        if outcome is RunOutcome.REFUSED:
+            break
+        if outcome is not RunOutcome.SUCCEEDED:
+            continue
+
+        _log_drops(parsed)
+        with deps.sessions.begin() as session:
+            save_fields(
+                session, claim_id, source.document_id, to_results(parsed), len(source.units)
+            )
+        found = sum(1 for f in parsed.fields if f.found)
+        log_event(
+            logger,
+            "extraction.finished",
+            status=ClaimStatus.PENDING_REVIEW.value,
+            found=found,
+            absent=len(parsed.fields) - found,
+        )
+        return
+
+    _fail(deps, claim_id)

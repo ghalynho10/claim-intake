@@ -8,15 +8,17 @@ database, never from the model reply directly.
 import logging
 import uuid
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, status
 from pydantic import BaseModel
+from sqlalchemy.orm import Session, sessionmaker
 
-from claim_intake.api.deps import GraphDep, SessionsDep
-from claim_intake.db.claims import ClaimView, create_claim, read_claim
+from claim_intake.api.deps import GraphDep, SessionsDep, SettingsDep
+from claim_intake.api.errors import DocumentTooLong, EmptyDocument, ExtractionUnavailable
+from claim_intake.db.claims import ClaimView, create_claim, fail_if_extracting, read_claim
 from claim_intake.db.states import ClaimStatus, DocumentKind, EvidenceStatus
 from claim_intake.fields import FieldName
 from claim_intake.graph.flow import thread_config
-from claim_intake.logging import claim_id_var
+from claim_intake.logging import claim_id_var, log_event
 from claim_intake.units import split_units
 
 logger = logging.getLogger(__name__)
@@ -78,11 +80,34 @@ def _to_out(view: ClaimView) -> ClaimOut:
     )
 
 
+def _fail_if_still_extracting(sessions: sessionmaker[Session], claim_id: uuid.UUID) -> None:
+    """The catch all's own transaction. If the update itself fails, the claim
+    stays `extracting` and the startup step sets it to `failed`."""
+    try:
+        with sessions.begin() as session:
+            fail_if_extracting(session, claim_id)
+    except Exception as error:
+        log_event(logger, "extraction.fail_update_failed", error_type=type(error).__name__)
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
-def post_claim(body: ClaimIn, sessions: SessionsDep, graph: GraphDep) -> ClaimOut:
-    if graph is None:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "extraction is not configured")
+def post_claim(
+    body: ClaimIn, sessions: SessionsDep, graph: GraphDep, settings: SettingsDep
+) -> ClaimOut:
+    """Store the document, extract its fields, and return the claim as stored.
+
+    The checks run before anything is stored, in the spec's order: the body (by
+    Pydantic), the API key, the length on the text as received, then at least
+    one non blank line. A failed extraction still answers 201, with status
+    `failed` and no fields.
+    """
+    if settings.anthropic_api_key is None or graph is None:
+        raise ExtractionUnavailable()
+    if len(body.text) > settings.max_document_chars:
+        raise DocumentTooLong(settings.max_document_chars)
     units = split_units(body.text)
+    if not units:
+        raise EmptyDocument()
 
     with sessions.begin() as session:
         claim_id = create_claim(
@@ -91,7 +116,13 @@ def post_claim(body: ClaimIn, sessions: SessionsDep, graph: GraphDep) -> ClaimOu
 
     token = claim_id_var.set(str(claim_id))
     try:
-        graph.invoke({"claim_id": str(claim_id)}, thread_config(claim_id), durability="sync")
+        try:
+            graph.invoke({"claim_id": str(claim_id)}, thread_config(claim_id), durability="sync")
+        except Exception as error:
+            # Catch all: only the class name is logged, since a message can
+            # carry claim values (a database error echoes its parameters).
+            log_event(logger, "extraction.unexpected_error", error_type=type(error).__name__)
+            _fail_if_still_extracting(sessions, claim_id)
         with sessions() as session:
             return _to_out(read_claim(session, claim_id))
     finally:

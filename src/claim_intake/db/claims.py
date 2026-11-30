@@ -194,6 +194,32 @@ def save_fields(
     session.flush()
 
 
+def fail_if_extracting(session: Session, claim_id: uuid.UUID) -> bool:
+    """Set the claim to `failed` only if it is still `extracting`; True if it changed.
+
+    The status condition makes this safe to run after any failure: a claim that
+    already reached `pending_review` or `failed` is left as it stands.
+    """
+    changed = session.execute(
+        update(Claim)
+        .where(Claim.id == claim_id, Claim.status == ClaimStatus.EXTRACTING)
+        .values(status=ClaimStatus.FAILED)
+        .returning(Claim.id)
+    ).all()
+    return bool(changed)
+
+
+def fail_extracting_claims(session: Session) -> int:
+    """Set every claim still `extracting` to `failed`; return how many changed."""
+    changed = session.execute(
+        update(Claim)
+        .where(Claim.status == ClaimStatus.EXTRACTING)
+        .values(status=ClaimStatus.FAILED)
+        .returning(Claim.id)
+    ).all()
+    return len(changed)
+
+
 def claim_status(session: Session, claim_id: uuid.UUID) -> ClaimStatus:
     return session.execute(select(Claim.status).where(Claim.id == claim_id)).scalar_one()
 
