@@ -9,10 +9,11 @@ import uuid
 from dataclasses import replace
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from claim_intake.db.claims import (
+    ClaimNotExtracting,
     FieldResult,
     create_claim,
     fail_if_extracting,
@@ -20,7 +21,7 @@ from claim_intake.db.claims import (
     read_claim,
     save_fields,
 )
-from claim_intake.db.models import Document, ExtractedField
+from claim_intake.db.models import Citation, Claim, Document, ExtractedField
 from claim_intake.db.states import (
     ClaimStatus,
     DocumentKind,
@@ -262,14 +263,49 @@ def test_a_value_without_a_range_is_stored_absent_with_nothing(
 def test_saving_fields_never_moves_a_claim_out_of_failed(
     sessions: sessionmaker[Session],
 ) -> None:
-    """The move to review is conditional on `extracting`, like the failure update."""
+    """The move to review is conditional on `extracting`, like the failure
+    update, and a failed claim never gains field rows."""
     claim_id, document_id = _new_claim(sessions, UNITS[:3])
     with sessions.begin() as session:
         assert fail_if_extracting(session, claim_id) is True
         assert fail_if_extracting(session, claim_id) is False
-    with sessions.begin() as session:
-        save_fields(session, claim_id, document_id, _results(), unit_count=3)
+    results = _results(vehicle_make=FieldResult(MAKE, "Kia", [(0, 1)]))
+    with pytest.raises(ClaimNotExtracting), sessions.begin() as session:
+        save_fields(session, claim_id, document_id, results, unit_count=3)
     assert _status(sessions, claim_id) is ClaimStatus.FAILED
+    assert _field_rows(sessions, claim_id) == 0
+
+
+def _field_rows(sessions: sessionmaker[Session], claim_id: uuid.UUID) -> int:
+    with sessions() as session:
+        return session.execute(
+            select(func.count())
+            .select_from(ExtractedField)
+            .where(ExtractedField.claim_id == claim_id)
+        ).scalar_one()
+
+
+@pytest.mark.parametrize("status", [ClaimStatus.PENDING_REVIEW, ClaimStatus.FAILED])
+def test_a_claim_not_extracting_gets_no_field_rows_or_citations(
+    sessions: sessionmaker[Session], status: ClaimStatus
+) -> None:
+    """The status update matching no row rolls the whole write back."""
+    claim_id, document_id = _new_claim(sessions, UNITS[:3])
+    with sessions.begin() as session:
+        session.execute(update(Claim).where(Claim.id == claim_id).values(status=status))
+    results = _results(vehicle_make=FieldResult(MAKE, "Kia", [(0, 1)]))
+    with pytest.raises(ClaimNotExtracting), sessions.begin() as session:
+        save_fields(session, claim_id, document_id, results, unit_count=3)
+    assert _status(sessions, claim_id) is status
+    assert _field_rows(sessions, claim_id) == 0
+    with sessions() as session:
+        cites = session.execute(
+            select(func.count())
+            .select_from(Citation)
+            .join(ExtractedField, Citation.field_id == ExtractedField.id)
+            .where(ExtractedField.claim_id == claim_id)
+        ).scalar_one()
+    assert cites == 0
 
 
 # --- through the endpoint ----------------------------------------------------

@@ -30,6 +30,14 @@ from claim_intake.db.states import (
 from claim_intake.fields import FieldName
 
 
+class ClaimNotExtracting(Exception):
+    """The claim left `extracting` before its fields were saved, so they are
+    not stored: only an extracting claim may gain field rows."""
+
+    def __init__(self) -> None:
+        super().__init__("claim is no longer extracting")
+
+
 @dataclass(frozen=True)
 class FieldResult:
     """What to store for one field: a value with its unit ranges, or nothing."""
@@ -155,7 +163,9 @@ def save_fields(
     """Write the 19 fields and their citations, and move the claim to review.
 
     The citation's end within the document and its document belonging to this
-    claim are checked here, because the database checks only the start.
+    claim are checked here, because the database checks only the start. A
+    claim no longer `extracting` raises `ClaimNotExtracting`, so it never
+    gets field rows (a `failed` claim has none).
     """
     names = [r.name for r in results]
     if sorted(names) != sorted(FieldName) or len(names) != len(FieldName):
@@ -186,11 +196,15 @@ def save_fields(
                     end_position=end,
                 )
             )
-    session.execute(
+    moved = session.execute(
         update(Claim)
         .where(Claim.id == claim_id, Claim.status == ClaimStatus.EXTRACTING)
         .values(status=ClaimStatus.PENDING_REVIEW)
-    )
+        .returning(Claim.id)
+    ).all()
+    if not moved:
+        # Raising rolls the caller's transaction back, field rows included.
+        raise ClaimNotExtracting()
     session.flush()
 
 
