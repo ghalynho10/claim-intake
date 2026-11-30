@@ -7,9 +7,10 @@ database, never from the model reply directly.
 
 import logging
 import uuid
+from typing import Annotated
 
 from fastapi import APIRouter, status
-from pydantic import BaseModel
+from pydantic import AfterValidator, BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 
 from claim_intake.api.deps import GraphDep, SessionsDep, SettingsDep
@@ -26,10 +27,18 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/claims", tags=["claims"])
 
 
+def _no_nul(text: str) -> str:
+    # Postgres text cannot hold a NUL character; refuse it here (422) rather
+    # than fail at insert time (500).
+    if "\x00" in text:
+        raise ValueError("text contains a NUL character")
+    return text
+
+
 class ClaimIn(BaseModel):
     """One incoming document. The text is stored exactly as received."""
 
-    text: str
+    text: Annotated[str, AfterValidator(_no_nul)]
     kind: DocumentKind
     source_ref: str | None = None
 

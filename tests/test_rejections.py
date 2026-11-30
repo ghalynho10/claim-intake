@@ -1,19 +1,21 @@
 """Rejections before any paid call (AC-8) and the startup step (AC-9)."""
 
 import logging
+import secrets
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from claim_intake.api import app as app_module
 from claim_intake.api.app import create_app, fail_stranded_claims
 from claim_intake.config import Settings
+from claim_intake.db.claims import create_claim
 from claim_intake.db.models import Claim
-from claim_intake.db.states import ClaimStatus
+from claim_intake.db.states import ClaimStatus, DocumentKind
 from claim_intake.fields import FieldName
 from claim_intake.llm.fake import FakeModelClient, ScriptedLine, scripted_reply
 from conftest import IntakeFactory, LogCollector, build_settings
@@ -80,6 +82,9 @@ def test_the_413_message_states_the_limit_never_the_content(intake: IntakeFactor
         {"text": "Hello", "kind": "letter"},
         {"kind": "email"},
         {"text": 5, "kind": "email"},
+        # Postgres text cannot hold NUL: refused here, never a 500 at insert.
+        {"text": "Policy P-1\x00\nLoss date 2026-01-02", "kind": "email"},
+        {"text": "\x00", "kind": "form"},
     ],
 )
 def test_an_invalid_body_gets_422_from_validation(
@@ -91,6 +96,25 @@ def test_an_invalid_body_gets_422_from_validation(
     assert response.status_code == 422
     assert _claims(db_session) == before
     assert app.fake.calls == 0
+
+
+def test_a_database_error_never_carries_the_bound_values(
+    sessions: sessionmaker[Session],
+) -> None:
+    """The engine hides parameters, so a statement that fails on the document
+    text (here a NUL, written past the api check) names no claim value."""
+    marker = f"Claim text {secrets.token_hex(8)}"
+    with pytest.raises(DBAPIError) as caught, sessions.begin() as session:
+        create_claim(
+            session,
+            kind=DocumentKind.EMAIL,
+            text=f"{marker}\x00",
+            source_ref=marker,
+            units=[marker],
+        )
+    message = str(caught.value)
+    assert marker not in message
+    assert "hide_parameters" in message
 
 
 def test_the_length_is_counted_in_code_points_on_the_text_as_received(
