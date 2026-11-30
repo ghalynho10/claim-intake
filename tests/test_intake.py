@@ -3,12 +3,9 @@
 Covers the happy path on pkt-001 (AC-1, AC-2) and the review pause (AC-7).
 """
 
-import logging
 import uuid
-from collections.abc import Iterator
 from typing import Any
 
-import pytest
 from langgraph.types import Command
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -17,9 +14,8 @@ from claim_intake.db.models import Document, EvidenceUnit, ExtractedField
 from claim_intake.fields import FieldName
 from claim_intake.graph.flow import thread_config
 from claim_intake.llm.fake import scripted_reply
-from claim_intake.logging import ContextFilter
 from claim_intake.units import split_units
-from conftest import Intake, IntakeFactory
+from conftest import Intake, IntakeFactory, LogCollector
 from intake_helpers import dev_packet, expected_positions, packet_body, packet_lines
 
 PKT_001_ABSENT = {
@@ -131,34 +127,12 @@ def test_second_invoke_on_a_claim_past_extracting_makes_no_call(intake: IntakeFa
     assert app.fake.calls == 1
 
 
-class _Collect(logging.Handler):
-    def __init__(self) -> None:
-        super().__init__()
-        self.addFilter(ContextFilter())
-        self.records: list[logging.LogRecord] = []
-
-    def emit(self, record: logging.LogRecord) -> None:
-        self.records.append(record)
-
-
-@pytest.fixture
-def extract_log() -> Iterator[_Collect]:
-    handler = _Collect()
-    logger = logging.getLogger("claim_intake.graph.extract")
-    level = logger.level
-    logger.setLevel(logging.INFO)
-    logger.addHandler(handler)
-    try:
-        yield handler
-    finally:
-        logger.removeHandler(handler)
-        logger.setLevel(level)
-
-
-def test_a_node_log_line_carries_the_claim_id(intake: IntakeFactory, extract_log: _Collect) -> None:
+def test_a_node_log_line_carries_the_claim_id(
+    intake: IntakeFactory, extract_log: LogCollector
+) -> None:
     """The node runs on a LangGraph worker thread; the claim id context must follow it."""
     claim_id, _, _ = _post_pkt_001(intake)
-    finished = [r for r in extract_log.records if r.getMessage() == "extraction.finished"]
+    finished = extract_log.events("extraction.finished")
     assert len(finished) == 1
     assert getattr(finished[0], "claim_id", None) == str(claim_id)
     assert finished[0].event_data == {"status": "pending_review", "found": 15, "absent": 4}

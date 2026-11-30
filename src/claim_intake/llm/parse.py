@@ -8,12 +8,18 @@ citation that survives the checks. Anything else is `absent`.
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import TypeGuard
 
 from claim_intake.fields import FieldName
 from claim_intake.llm.client import JsonObject
+from claim_intake.llm.prompt import CHOICE_VALUES
 
 _FIELD_NAMES = {f.value: f for f in FieldName}
 _ABSENT = "absent"
+_CITATION_TYPE = "content_block_location"
+# The request carries one document, so the API numbers it 0. The mapping test
+# pins this to the claim's one document.
+_DOCUMENT_INDEX = 0
 
 
 @dataclass(frozen=True)
@@ -138,19 +144,85 @@ def _attach_citations(
     return drops
 
 
-def _span(cite: JsonObject, unit_count: int) -> Span | None:
+def _is_int(value: object) -> TypeGuard[int]:
+    # bool is a subclass of int in Python; JSON true must not pass as 1.
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _no_whitespace(text: str) -> str:
+    """The text with every whitespace character deleted.
+
+    Deleting (rather than collapsing to one space) is deliberate: the API may
+    join a multi block range with a newline, or with nothing.
+    """
+    return "".join(text.split())
+
+
+def check_citation(cite: JsonObject, units: Sequence[str]) -> Span | str:
+    """The cited unit range, or the reason the citation is dropped.
+
+    Checks in spec order: type, document, range, then the cited text against
+    the units it claims to quote.
+    """
+    if cite.get("type") != _CITATION_TYPE:
+        return "wrong_type"
+    document = cite.get("document_index")
+    if not _is_int(document) or document != _DOCUMENT_INDEX:
+        return "wrong_document"
     start, end = cite.get("start_block_index"), cite.get("end_block_index")
-    if cite.get("type") != "content_block_location":
-        return None
-    if not isinstance(start, int) or not isinstance(end, int):
-        return None
-    if not 0 <= start < end <= unit_count:
-        return None
+    if not (_is_int(start) and _is_int(end) and 0 <= start < end <= len(units)):
+        return "bad_range"
+    cited = cite.get("cited_text")
+    if not isinstance(cited, str) or _no_whitespace(cited) != _no_whitespace(
+        "".join(units[start:end])
+    ):
+        return "text_mismatch"
     return Span(start, end)
 
 
+def _choice_value(name: FieldName, value: str) -> str | None:
+    """A choice field's value lowercased and trimmed, or None when it is not
+    one of the allowed words. Other fields keep their value as written."""
+    allowed = CHOICE_VALUES.get(name)
+    if allowed is None:
+        return value
+    word = value.strip().lower()
+    return word if word in allowed else None
+
+
+def _field(
+    name: FieldName, lines: list[_Line], units: Sequence[str], drops: list[Drop]
+) -> ParsedField:
+    """One field by the value rules, then the citation checks; absent unless both pass."""
+    # A missing or repeated line is never guessed between: the field is absent.
+    if len(lines) != 1:
+        return ParsedField(name)
+    line = lines[0]
+    if not line.value or line.value.lower() == _ABSENT:
+        return ParsedField(name)
+    value = _choice_value(name, line.value)
+    if value is None:
+        drops.append(Drop(name, "not_allowed_value"))
+        return ParsedField(name)
+
+    spans: set[Span] = set()
+    for cite in line.citations:
+        checked = check_citation(cite, units)
+        if isinstance(checked, str):
+            drops.append(Drop(name, checked))
+        else:
+            spans.add(checked)
+    if not spans:
+        return ParsedField(name)
+    return ParsedField(name, value, tuple(sorted(spans, key=lambda s: (s.start, s.end))))
+
+
 def parse_reply(raw: JsonObject, units: Sequence[str]) -> ParsedReply:
-    """Read the reply's field lines and keep each value only with a citation."""
+    """Read the reply's field lines and keep each value only with a checked citation.
+
+    Every citation or value thrown away is listed in `drops` with its reason,
+    so the caller can log it.
+    """
     blocks = _text_blocks(raw)
     joined = ""
     cited: list[tuple[int, int, list[JsonObject]]] = []
@@ -168,22 +240,7 @@ def parse_reply(raw: JsonObject, units: Sequence[str]) -> ParsedReply:
         if line.name is not None:
             by_name.setdefault(line.name, []).append(line)
 
-    fields: list[ParsedField] = []
-    for name in FieldName:
-        found = by_name.get(name, [])
-        # A missing or repeated line is never guessed between: the field is absent.
-        if len(found) != 1:
-            fields.append(ParsedField(name))
-            continue
-        line = found[0]
-        if not line.value or line.value.lower() == _ABSENT:
-            fields.append(ParsedField(name))
-            continue
-        spans = [s for s in (_span(c, len(units)) for c in line.citations) if s is not None]
-        if not spans:
-            fields.append(ParsedField(name))
-            continue
-        fields.append(ParsedField(name, line.value, tuple(spans)))
+    fields = [_field(name, by_name.get(name, []), units, drops) for name in FieldName]
 
     return ParsedReply(
         fields=tuple(fields),

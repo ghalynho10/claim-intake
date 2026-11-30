@@ -6,17 +6,25 @@ transaction, so claim status and its field rows always change together.
 
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from claim_intake.db.models import Citation, Claim, Document, EvidenceUnit, ExtractedField
+from claim_intake.db.models import (
+    Citation,
+    Claim,
+    Document,
+    EvidenceUnit,
+    ExtractedField,
+    ExtractionRun,
+)
 from claim_intake.db.states import (
     ClaimStatus,
     DocumentKind,
     EvidenceStatus,
     ReviewStatus,
+    RunOutcome,
     ValueOrigin,
 )
 from claim_intake.fields import FieldName
@@ -67,6 +75,35 @@ class ClaimView:
     status: ClaimStatus
     version: int
     fields: list[FieldView]
+
+
+@dataclass(frozen=True)
+class RunRecord:
+    """One model attempt as stored in `extraction_run`. The reply columns are
+    None when no reply came back (an API error)."""
+
+    claim_version: int
+    attempt: int
+    model_requested: str
+    prompt_label: str
+    prompt_hash: str
+    effort: str
+    max_tokens: int
+    latency_ms: int
+    outcome: RunOutcome
+    model_returned: str | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    stop_reason: str | None = None
+    request_id: str | None = None
+    raw_reply: dict[str, object] | None = None
+    error_type: str | None = None
+
+
+def save_run(session: Session, claim_id: uuid.UUID, run: RunRecord) -> None:
+    """Add one attempt's row. The caller commits it at once, on its own."""
+    session.add(ExtractionRun(claim_id=claim_id, **asdict(run)))
+    session.flush()
 
 
 def create_claim(

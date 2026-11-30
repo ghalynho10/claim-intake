@@ -1,8 +1,10 @@
-"""The `public` tables: claims, their documents and evidence, fields, decisions.
+"""The `public` tables: claims, their documents and evidence, fields, decisions,
+and the record of each model attempt.
 
-Spec 0002 fixes every column and rule here. The rules that matter most live in
-the database (named CHECK, UNIQUE and FOREIGN KEY constraints), so a later bug
-cannot quietly break them. No `relationship()` objects yet: features 5 and 6
+Spec 0002 fixes every column and rule here, and spec 0004 adds
+`extraction_run`. The rules that matter most live in the database (named
+CHECK, UNIQUE and FOREIGN KEY constraints), so a later bug cannot quietly
+break them. No `relationship()` objects yet: features 5 and 6
 add the ones they navigate. The claims system's table lives in
 `claim_intake.claims_system.models`, behind its own module.
 """
@@ -33,6 +35,7 @@ from claim_intake.db.states import (
     EvidenceStatus,
     LogAction,
     ReviewStatus,
+    RunOutcome,
     ValueOrigin,
     WriteStatus,
 )
@@ -199,6 +202,45 @@ class ClaimDecision(Base):
     )
     reviewer_name: Mapped[str] = mapped_column(Text)
     decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ExtractionRun(Base):
+    """One model attempt for one claim version, failed attempts included (spec 0004).
+
+    Saved in its own commit the moment the attempt ends, so a later failure
+    cannot erase the record of a call that was paid for. The SDK's own retries
+    happen inside one row. The UNIQUE (claim_id, claim_version, attempt) also
+    serves lookups by claim, since claim_id leads it. `raw_reply` holds the
+    full API response, so the parser can be run again on it later.
+    """
+
+    __tablename__ = "extraction_run"
+    __table_args__ = (
+        UniqueConstraint("claim_id", "claim_version", "attempt"),
+        CheckConstraint("claim_version >= 1", name="claim_version_min"),
+        CheckConstraint("attempt >= 1", name="attempt_min"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUID_DEFAULT)
+    claim_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("claim.id"))
+    claim_version: Mapped[int] = mapped_column(Integer)
+    attempt: Mapped[int] = mapped_column(Integer)
+    model_requested: Mapped[str] = mapped_column(Text)
+    model_returned: Mapped[str | None] = mapped_column(Text)
+    prompt_label: Mapped[str] = mapped_column(Text)
+    prompt_hash: Mapped[str] = mapped_column(Text)
+    effort: Mapped[str] = mapped_column(Text)
+    max_tokens: Mapped[int] = mapped_column(Integer)
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    output_tokens: Mapped[int | None] = mapped_column(Integer)
+    stop_reason: Mapped[str | None] = mapped_column(Text)
+    latency_ms: Mapped[int] = mapped_column(Integer)
+    request_id: Mapped[str | None] = mapped_column(Text)
+    # none_as_null: an error with no reply stores SQL NULL, not JSON null.
+    raw_reply: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
+    outcome: Mapped[RunOutcome] = mapped_column(state_column(RunOutcome, "outcome"))
+    error_type: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class DecisionLog(Base):

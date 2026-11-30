@@ -68,6 +68,16 @@ class WriteStatus(StrEnum):
     STALE = "stale"
 
 
+class RunOutcome(StrEnum):
+    """How one model attempt ended (spec 0004, Failure handling)."""
+
+    SUCCEEDED = "succeeded"
+    UNPARSEABLE = "unparseable"
+    TRUNCATED = "truncated"
+    REFUSED = "refused"
+    API_ERROR = "api_error"
+
+
 class LogAction(StrEnum):
     """What a decision log row records. Field actions name a field; claim
     actions link a decision."""

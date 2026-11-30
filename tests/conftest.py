@@ -7,6 +7,7 @@ into the environment yourself). The owner URL is pointed at the test database au
 session bootstraps and migrates the test database once (creating it if missing).
 """
 
+import logging
 import secrets
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager
@@ -33,6 +34,7 @@ from claim_intake.db.urls import CHECKPOINT_SCHEMA, database_name, with_database
 from claim_intake.graph.flow import IntakeGraph
 from claim_intake.llm.client import ModelCallError, ModelReply
 from claim_intake.llm.fake import FakeModelClient
+from claim_intake.logging import ContextFilter
 
 ROOT = Path(__file__).resolve().parent.parent
 CHECKPOINT_TABLES = ("checkpoints", "checkpoint_blobs", "checkpoint_writes")
@@ -205,6 +207,36 @@ def violates(db_session: Session) -> Violates:
 def client(settings: Settings) -> Iterator[TestClient]:
     with TestClient(create_app(settings)) as client:
         yield client
+
+
+class LogCollector(logging.Handler):
+    """Keeps the extract step's log records, with the context filter applied so
+    each carries `request_id` and `claim_id` as the real handler would."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.addFilter(ContextFilter())
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+    def events(self, name: str) -> list[logging.LogRecord]:
+        return [r for r in self.records if r.getMessage() == name]
+
+
+@pytest.fixture
+def extract_log() -> Iterator[LogCollector]:
+    handler = LogCollector()
+    logger = logging.getLogger("claim_intake.graph.extract")
+    level = logger.level
+    logger.setLevel(logging.INFO)
+    logger.addHandler(handler)
+    try:
+        yield handler
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(level)
 
 
 @dataclass
