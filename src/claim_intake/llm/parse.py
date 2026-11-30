@@ -194,12 +194,20 @@ def _choice_value(name: FieldName, value: str) -> str | None:
 def _field(
     name: FieldName, lines: list[_Line], units: Sequence[str], drops: list[Drop]
 ) -> ParsedField:
-    """One field by the value rules, then the citation checks; absent unless both pass."""
+    """One field by the value rules, then the citation checks; absent unless both pass.
+
+    Citations on a line that cannot give a value are dropped with a reason
+    naming the case: `repeated_field`, `empty_value` or `absent_value`. A
+    missing line has no citations, so it drops nothing.
+    """
     # A missing or repeated line is never guessed between: the field is absent.
     if len(lines) != 1:
+        drops.extend(Drop(name, "repeated_field") for line in lines for _ in line.citations)
         return ParsedField(name)
     line = lines[0]
     if not line.value or line.value.lower() == _ABSENT:
+        reason = "empty_value" if not line.value else "absent_value"
+        drops.extend(Drop(name, reason) for _ in line.citations)
         return ParsedField(name)
     value = _choice_value(name, line.value)
     if value is None:

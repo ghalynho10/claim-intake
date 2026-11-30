@@ -352,3 +352,25 @@ def test_each_drop_logs_one_event_with_field_and_reason_and_no_text(
         text = json.dumps(line)
         assert "mother" not in text
         assert not any(unit in text for unit in units if len(unit) >= 8)
+
+
+def test_a_cited_absent_line_logs_each_dropped_citation_without_text(
+    intake: IntakeFactory, extract_log: LogCollector
+) -> None:
+    """AC-3 covers citations on a line that gives no value, not only failed checks."""
+    packet = dev_packet(0)
+    make = {line.name: line for line in packet_lines(packet)}["vehicle_make"]
+    assert make.cites
+    lines, units = _pkt_001_with(vehicle_make=replace(make, value="absent"))
+
+    app = intake(scripted_reply(lines))
+    body = app.client.post("/api/claims", json=packet_body(packet)).json()
+    by_name = {f["name"]: f for f in body["fields"]}
+    assert by_name["vehicle_make"]["evidence_status"] == "absent"
+
+    dropped = [r.event_data for r in extract_log.events("citation.dropped")]
+    assert dropped == [{"field": "vehicle_make", "reason": "absent_value"} for _ in make.cites]
+    formatter = JsonFormatter()
+    for record in extract_log.events("citation.dropped"):
+        text = json.dumps(json.loads(formatter.format(record)))
+        assert not any(unit in text for unit in units if len(unit) >= 8)

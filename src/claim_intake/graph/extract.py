@@ -109,7 +109,8 @@ def _log_drops(parsed: ParsedReply) -> None:
     """One `citation.dropped` event per citation or value the checks threw away.
 
     A choice value outside its list (`not_allowed_value`) is logged here too,
-    since its citations go with it. A block that overlaps no single field line
+    since its citations go with it. So is each citation on a repeated, empty or
+    `absent` field line. A block that overlaps no single field line
     (`ambiguous_block`) has no field to name.
     """
     for drop in parsed.drops:

@@ -3,10 +3,12 @@
 Pure functions on plain JSON, so no database, no fakes beyond reply builders.
 """
 
+import pytest
+
 from claim_intake.fields import FieldName
 from claim_intake.llm.client import JsonObject
 from claim_intake.llm.fake import Cite, ScriptedLine, reply_content, scripted_reply
-from claim_intake.llm.parse import ParsedReply, Span, parse_reply
+from claim_intake.llm.parse import Drop, ParsedReply, Span, parse_reply
 from intake_helpers import spike_fixture
 
 UNITS = [f"Line {i} of the document." for i in range(10)]
@@ -76,7 +78,38 @@ def test_duplicate_line_is_absent_even_when_both_are_cited() -> None:
         {"text": "\nloss_time: ", "type": "text"},
         {"text": "21:05", "type": "text", "citations": [_cite(2, 3)]},
     )
-    assert _field(parse_reply(raw, UNITS), FieldName.LOSS_TIME) == (None, ())
+    parsed = parse_reply(raw, UNITS)
+    assert _field(parsed, FieldName.LOSS_TIME) == (None, ())
+    # Each citation on either repeated line is dropped and logged (AC-3).
+    assert parsed.drops == (
+        Drop(FieldName.LOSS_TIME, "repeated_field"),
+        Drop(FieldName.LOSS_TIME, "repeated_field"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("cited", "reason"),
+    [
+        (" ", "empty_value"),
+        ("absent", "absent_value"),
+        ("ABSENT", "absent_value"),
+    ],
+)
+def test_a_citation_on_an_empty_or_absent_value_is_dropped_with_its_reason(
+    cited: str, reason: str
+) -> None:
+    raw = _raw(
+        {"text": "loss_date:", "type": "text"},
+        {"text": cited, "type": "text", "citations": [_cite(1, 2), _cite(2, 3)]},
+    )
+    parsed = parse_reply(raw, UNITS)
+    assert _field(parsed, FieldName.LOSS_DATE) == (None, ())
+    assert parsed.drops == (Drop(FieldName.LOSS_DATE, reason), Drop(FieldName.LOSS_DATE, reason))
+
+
+def test_a_missing_line_drops_nothing() -> None:
+    lines = [ln for ln in _all_absent_except() if ln.name != "loss_date"]
+    assert _parse(lines).drops == ()
 
 
 def test_empty_value_and_absent_value_are_absent() -> None:
