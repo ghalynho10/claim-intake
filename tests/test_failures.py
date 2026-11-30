@@ -9,10 +9,12 @@ from typing import Any
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from claim_intake.db.models import ExtractionRun
-from claim_intake.db.states import RunOutcome
+from claim_intake.api import claims as claims_api
+from claim_intake.db.models import Claim, ExtractionRun
+from claim_intake.db.states import ClaimStatus, RunOutcome
 from claim_intake.fields import FieldName
 from claim_intake.graph import extract
 from claim_intake.graph.flow import thread_config
@@ -218,6 +220,39 @@ def test_an_unexpected_error_before_the_fields_are_saved_fails_the_claim(
     [event] = collector.events("extraction.unexpected_error")
     assert event.event_data == {"error_type": "RuntimeError"}
     assert getattr(event, "claim_id", None) == body["id"]
+
+
+def test_when_the_failure_update_itself_fails_the_answer_is_still_201(
+    intake: IntakeFactory, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Never a 500: the claim stays `extracting` for the startup step to fail,
+    and both log lines name only an error class."""
+
+    def broken_update(*args: object, **kwargs: object) -> bool:
+        raise OperationalError("UPDATE claim", {"secret": "Tariq Whitfield"}, Exception("down"))
+
+    monkeypatch.setattr(claims_api, "fail_if_extracting", broken_update)
+    collector = LogCollector()
+    api_logger = logging.getLogger("claim_intake.api.claims")
+    level = api_logger.level
+    api_logger.setLevel(logging.INFO)
+    api_logger.addHandler(collector)
+    try:
+        body = _post(intake())
+    finally:
+        api_logger.removeHandler(collector)
+        api_logger.setLevel(level)
+
+    assert body["status"] == "extracting"
+    assert body["fields"] == []
+    [unexpected] = collector.events("extraction.unexpected_error")
+    [update_failed] = collector.events("extraction.fail_update_failed")
+    assert unexpected.event_data == {"error_type": "RuntimeError"}
+    assert update_failed.event_data == {"error_type": "OperationalError"}
+    status = db_session.execute(
+        select(Claim.status).where(Claim.id == uuid.UUID(body["id"]))
+    ).scalar_one()
+    assert status is ClaimStatus.EXTRACTING
 
 
 def test_a_failure_after_the_fields_are_saved_leaves_the_claim_pending(

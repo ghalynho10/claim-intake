@@ -70,6 +70,24 @@ def test_an_attempt_row_holds_the_call_settings_and_reply(
     assert run.raw_reply == reply.raw
 
 
+def test_the_row_records_the_model_effort_and_cap_from_settings(
+    intake: IntakeFactory, db_session: Session
+) -> None:
+    """Value sourcing: change each setting and the row shows the new value."""
+    packet = dev_packet(0)
+    app = intake(
+        scripted_reply(packet_lines(packet)),
+        extraction_model="claude-opus-5-5",
+        extraction_effort="high",
+        extraction_max_tokens=3000,
+    )
+    response = app.client.post("/api/claims", json=packet_body(packet))
+    [run] = _runs(db_session, uuid.UUID(response.json()["id"]))
+    assert (run.model_requested, run.effort, run.max_tokens) == ("claude-opus-5-5", "high", 3000)
+    # What the model said it was stays separate from what was asked for.
+    assert run.model_returned == FAKE_MODEL
+
+
 def _fields_as_stored(session: Session, claim_id: uuid.UUID) -> list[tuple[str, object, object]]:
     view = read_claim(session, claim_id)
     return [

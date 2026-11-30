@@ -10,9 +10,24 @@ from dataclasses import replace
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from claim_intake.db.models import Document
+from claim_intake.db.claims import (
+    FieldResult,
+    create_claim,
+    fail_if_extracting,
+    load_extraction_input,
+    read_claim,
+    save_fields,
+)
+from claim_intake.db.models import Document, ExtractedField
+from claim_intake.db.states import (
+    ClaimStatus,
+    DocumentKind,
+    EvidenceStatus,
+    ReviewStatus,
+    ValueOrigin,
+)
 from claim_intake.fields import FieldName
 from claim_intake.llm.client import JsonObject
 from claim_intake.llm.fake import Cite, ScriptedLine, scripted_reply
@@ -148,6 +163,113 @@ def test_a_choice_value_outside_its_list_is_absent(name: FieldName, written: str
     field, drops = _one(name, written, Cite(3, 4, UNITS[3]))
     assert field == ParsedField(name)
     assert drops == (Drop(name, "not_allowed_value"),)
+
+
+# --- the storage guard (db.claims.save_fields) -------------------------------
+#
+# The database checks only a citation's start, so `save_fields` is the last
+# line against a range past the document or a short field list.
+
+
+def _new_claim(sessions: sessionmaker[Session], units: list[str]) -> tuple[uuid.UUID, uuid.UUID]:
+    with sessions.begin() as session:
+        claim_id = create_claim(
+            session, kind=DocumentKind.EMAIL, text="\n".join(units), source_ref=None, units=units
+        )
+        document_id = load_extraction_input(session, claim_id).document_id
+    return claim_id, document_id
+
+
+def _results(**found: FieldResult) -> list[FieldResult]:
+    return [found.get(f.value, FieldResult(f, None, [])) for f in FieldName]
+
+
+def _status(sessions: sessionmaker[Session], claim_id: uuid.UUID) -> ClaimStatus:
+    with sessions() as session:
+        return read_claim(session, claim_id).status
+
+
+@pytest.mark.parametrize("end", [4, 5])
+def test_a_range_past_the_document_is_never_stored(
+    sessions: sessionmaker[Session], end: int
+) -> None:
+    claim_id, document_id = _new_claim(sessions, UNITS[:3])
+    results = _results(vehicle_make=FieldResult(MAKE, "Kia", [(2, end)]))
+    with pytest.raises(ValueError, match="outside the document"), sessions.begin() as session:
+        save_fields(session, claim_id, document_id, results, unit_count=3)
+    # The whole write rolled back: no field rows and the claim still extracting.
+    assert _status(sessions, claim_id) is ClaimStatus.EXTRACTING
+    with sessions() as session:
+        assert read_claim(session, claim_id).fields == []
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        list(FieldName)[:-1],
+        [*FieldName, FieldName.VEHICLE_MAKE],
+        [*list(FieldName)[:-1], FieldName.VEHICLE_MAKE],
+    ],
+)
+def test_save_fields_needs_exactly_one_result_per_field(
+    sessions: sessionmaker[Session], names: list[FieldName]
+) -> None:
+    claim_id, document_id = _new_claim(sessions, UNITS[:3])
+    results = [FieldResult(name, None, []) for name in names]
+    with pytest.raises(ValueError, match="one result per field"), sessions.begin() as session:
+        save_fields(session, claim_id, document_id, results, unit_count=3)
+    assert _status(sessions, claim_id) is ClaimStatus.EXTRACTING
+
+
+def test_a_value_without_a_range_is_stored_absent_with_nothing(
+    sessions: sessionmaker[Session],
+) -> None:
+    """AC-2 at the storage layer: no citation means no value either."""
+    claim_id, document_id = _new_claim(sessions, UNITS[:3])
+    results = _results(
+        vehicle_make=FieldResult(MAKE, "Kia", []),
+        vehicle_model=FieldResult(FieldName.VEHICLE_MODEL, "Optima", [(1, 2), (1, 2), (0, 1)]),
+    )
+    with sessions.begin() as session:
+        save_fields(session, claim_id, document_id, results, unit_count=3)
+
+    with sessions() as session:
+        view = read_claim(session, claim_id)
+        rows = {
+            row.field_name: row
+            for row in session.execute(
+                select(ExtractedField).where(ExtractedField.claim_id == claim_id)
+            ).scalars()
+        }
+    assert view.status is ClaimStatus.PENDING_REVIEW
+    make = rows[MAKE.value]
+    assert (make.evidence_status, make.value, make.proposed_value) == (
+        EvidenceStatus.ABSENT,
+        None,
+        None,
+    )
+    by_name = {f.name: f for f in view.fields}
+    assert by_name[MAKE].citations == []
+    # A repeated range is stored once, in order.
+    model = by_name[FieldName.VEHICLE_MODEL]
+    assert [(c.start_position, c.end_position) for c in model.citations] == [(0, 1), (1, 2)]
+    assert rows[FieldName.VEHICLE_MODEL.value].proposed_value == "Optima"
+    assert {(r.value_origin, r.review_status) for r in rows.values()} == {
+        (ValueOrigin.MODEL_PROPOSED, ReviewStatus.PENDING)
+    }
+
+
+def test_saving_fields_never_moves_a_claim_out_of_failed(
+    sessions: sessionmaker[Session],
+) -> None:
+    """The move to review is conditional on `extracting`, like the failure update."""
+    claim_id, document_id = _new_claim(sessions, UNITS[:3])
+    with sessions.begin() as session:
+        assert fail_if_extracting(session, claim_id) is True
+        assert fail_if_extracting(session, claim_id) is False
+    with sessions.begin() as session:
+        save_fields(session, claim_id, document_id, _results(), unit_count=3)
+    assert _status(sessions, claim_id) is ClaimStatus.FAILED
 
 
 # --- through the endpoint ----------------------------------------------------

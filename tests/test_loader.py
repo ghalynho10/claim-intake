@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -178,11 +179,21 @@ def test_a_timeout_stops_the_run_and_names_the_claim(capsys: pytest.CaptureFixtu
     assert "no further document posted" in out
 
 
-def test_an_unreachable_server_stops_the_run(capsys: pytest.CaptureFixture[str]) -> None:
-    send = Recorder(ConnectionRefusedError())
+@pytest.mark.parametrize(
+    "error",
+    [
+        ConnectionRefusedError(),
+        # What `http_post` really raises: urllib wraps the socket error.
+        urllib.error.URLError(ConnectionRefusedError()),
+    ],
+)
+def test_an_unreachable_server_stops_the_run(
+    capsys: pytest.CaptureFixture[str], error: OSError
+) -> None:
+    send = Recorder(error)
     assert run(["--packet", "pkt-001", "--packet", "pkt-002", "--yes"], SETTINGS, send) == 1
     assert len(send.calls) == 1
-    assert "request failed (ConnectionRefusedError)" in capsys.readouterr().out
+    assert "pkt-001: request failed (ConnectionRefusedError). Stopping." in capsys.readouterr().out
 
 
 def test_with_yes_it_posts_to_the_test_app(
@@ -217,8 +228,12 @@ class _Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(length))
         if self.path == "/slow":
             time.sleep(1.0)
-        status = 413 if self.path == "/big" else 201
+        status = {"/big": 413, "/proxy": 502, "/list": 201}.get(self.path, 201)
         reply = json.dumps({"echo_kind": body["kind"]}).encode()
+        if self.path == "/proxy":
+            reply = b"<html><body>Bad gateway</body></html>"
+        elif self.path == "/list":
+            reply = b"[1, 2]"
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(reply)))
@@ -250,6 +265,22 @@ def server() -> Iterator[str]:
 def test_http_post_returns_status_and_json(server: str) -> None:
     assert http_post(f"{server}/ok", {"kind": "email"}, 5) == (201, {"echo_kind": "email"})
     assert http_post(f"{server}/big", {"kind": "form"}, 5) == (413, {"echo_kind": "form"})
+
+
+def test_a_reply_that_is_not_a_json_object_reads_as_empty(server: str) -> None:
+    """A proxy's HTML error page or a stray JSON list must not crash the loader."""
+    assert http_post(f"{server}/proxy", {"kind": "email"}, 5) == (502, {})
+    assert http_post(f"{server}/list", {"kind": "email"}, 5) == (201, {})
+
+
+def test_a_gateway_error_page_stops_the_run_with_its_status(
+    server: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def to_proxy(url: str, body: JsonBody, timeout: float) -> tuple[int, JsonBody]:
+        return http_post(f"{server}/proxy", body, timeout)
+
+    assert run(["--packet", "pkt-001", "--yes"], SETTINGS, to_proxy) == 1
+    assert "pkt-001: HTTP 502. Stopping." in capsys.readouterr().out
 
 
 def test_http_post_raises_loader_timeout(server: str) -> None:

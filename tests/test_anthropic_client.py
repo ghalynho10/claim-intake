@@ -16,9 +16,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from claim_intake.api.app import create_app
 from claim_intake.config import DEFAULT_MODEL, ExtractionSettings, Settings
+from claim_intake.db.states import RunOutcome
 from claim_intake.llm.anthropic_client import AnthropicModelClient, request_messages
 from claim_intake.llm.client import ModelCallError
-from claim_intake.llm.parse import parse_reply
+from claim_intake.llm.parse import attempt_outcome, parse_reply
 from claim_intake.llm.prompt import INSTRUCTION, SYSTEM_PROMPT
 from conftest import build_extraction_settings, build_settings
 from intake_helpers import spike_fixture
@@ -125,14 +126,98 @@ def test_an_error_reply_becomes_a_model_call_error_with_name_and_request_id_only
     assert error.__suppress_context__ is True
 
 
-def test_a_connection_failure_becomes_a_model_call_error() -> None:
+@pytest.mark.parametrize(
+    ("failure", "error_type"),
+    [
+        (httpx2.ConnectError, "APIConnectionError"),
+        (httpx2.ReadTimeout, "APITimeoutError"),
+    ],
+)
+def test_a_transport_failure_becomes_a_model_call_error(
+    failure: type[httpx2.TransportError], error_type: str
+) -> None:
+    """No reply came back, so there is no request id to keep."""
+
     def handler(request: httpx2.Request) -> httpx2.Response:
-        raise httpx2.ConnectError("refused", request=request)
+        raise failure("no reply", request=request)
 
     with pytest.raises(ModelCallError) as caught:
         _client(handler).create(["a line"])
-    assert caught.value.error_type == "APIConnectionError"
+    assert caught.value.error_type == error_type
     assert caught.value.request_id is None
+
+
+def _overloaded() -> httpx2.Response:
+    # retry-after-ms keeps the SDK's pause between tries to one millisecond.
+    return httpx2.Response(
+        529,
+        json={"type": "error", "error": {"type": "overloaded_error", "message": "busy"}},
+        headers={"request-id": "req_busy", "retry-after-ms": "1", "x-should-retry": "true"},
+    )
+
+
+def test_the_sdk_retries_inside_one_create_up_to_the_setting() -> None:
+    """A try the SDK recovers from is one attempt with a reply, not an error."""
+    _, raw = spike_fixture()
+    answers = [_overloaded(), httpx2.Response(200, json=raw, headers={"request-id": "req_ok"})]
+    seen: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return answers.pop(0)
+
+    reply = _client(handler, _settings(anthropic_max_retries=1)).create(["a line"])
+    assert len(seen) == 2
+    assert reply.request_id == "req_ok"
+
+
+def test_an_error_that_survives_the_sdk_retries_becomes_one_model_call_error() -> None:
+    """AC-5: with retries at 1, two overloaded answers end the attempt."""
+    seen: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return _overloaded()
+
+    with pytest.raises(ModelCallError) as caught:
+        _client(handler, _settings(anthropic_max_retries=1)).create(["a line"])
+    assert len(seen) == 2
+    assert (caught.value.error_type, caught.value.request_id) == ("OverloadedError", "req_busy")
+
+
+def test_a_refusal_reply_comes_back_as_a_refused_attempt() -> None:
+    """A real refusal cannot be caused on demand; this pins the client's side:
+    the API's `refusal` stop reason reaches the parser as it was sent."""
+    units = ["A line."]
+    refusal = {
+        "id": "msg_refused",
+        "type": "message",
+        "role": "assistant",
+        "model": DEFAULT_MODEL,
+        "content": [],
+        "stop_reason": "refusal",
+        "stop_sequence": None,
+        "usage": {"input_tokens": 900, "output_tokens": 3},
+    }
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, json=refusal, headers={"request-id": "req_refused"})
+
+    reply = _client(handler).create(units)
+    assert reply.stop_reason == "refusal"
+    assert attempt_outcome(reply.stop_reason, parse_reply(reply.raw, units)) is RunOutcome.REFUSED
+
+
+def test_a_count_tokens_error_becomes_a_model_call_error() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        body = {"type": "error", "error": {"type": "x", "message": "echo of Tariq Whitfield"}}
+        return httpx2.Response(401, json=body, headers={"request-id": "req_count"})
+
+    with pytest.raises(ModelCallError) as caught:
+        _client(handler).count_input_tokens(["Tariq Whitfield"])
+    error = caught.value
+    assert (error.error_type, error.request_id) == ("AuthenticationError", "req_count")
+    assert "Tariq" not in str(error)
 
 
 def test_timeout_and_retries_come_from_settings() -> None:
@@ -184,5 +269,10 @@ def test_without_a_key_the_app_has_no_graph(
         sessions=sessions,
         run_startup_sweep=False,
     )
-    with TestClient(app):
+    with TestClient(app) as client:
         assert app.state.graph is None
+        # AC-8: the app still serves, and intake answers 503 before storing anything.
+        assert client.get("/health").status_code == 200
+        response = client.post("/api/claims", json={"text": "Hello", "kind": "email"})
+        assert response.status_code == 503
+        assert response.json() == {"detail": "extraction is not configured"}

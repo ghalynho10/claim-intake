@@ -6,8 +6,10 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
+from claim_intake.api import app as app_module
 from claim_intake.api.app import create_app, fail_stranded_claims
 from claim_intake.config import Settings
 from claim_intake.db.models import Claim
@@ -155,3 +157,42 @@ def test_the_app_runs_the_startup_step_and_logs_the_count(
     [event] = collector.events("startup.stranded_claims_failed")
     count = event.event_data["count"]
     assert isinstance(count, int) and count >= 1
+
+
+def test_a_database_error_in_the_startup_step_still_lets_the_app_start(
+    settings: Settings,
+    sessions: sessionmaker[Session],
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The app comes up so /health can report the database; the claim stays
+    `extracting` for the next start; the log names only the error class."""
+    stranded = _claim_at(sessions, ClaimStatus.EXTRACTING)
+
+    def database_down(session: Session) -> int:
+        raise OperationalError("UPDATE claim", {}, Exception("host db, user claim_app"))
+
+    monkeypatch.setattr(app_module, "fail_extracting_claims", database_down)
+    collector = LogCollector()
+    app_logger = logging.getLogger("claim_intake.api.app")
+    level = app_logger.level
+    app_logger.setLevel(logging.INFO)
+    app_logger.addHandler(collector)
+    app = create_app(
+        build_settings(settings.database_url),
+        model_client=FakeModelClient([]),
+        sessions=sessions,
+        run_startup_sweep=True,
+    )
+    try:
+        with TestClient(app) as client:
+            assert client.get("/health").status_code == 200
+    finally:
+        app_logger.removeHandler(collector)
+        app_logger.setLevel(level)
+
+    [event] = collector.events("startup.sweep_skipped")
+    assert event.event_data == {"error_type": "OperationalError"}
+    assert collector.events("startup.stranded_claims_failed") == []
+    status = db_session.execute(select(Claim.status).where(Claim.id == stranded.id)).scalar_one()
+    assert status is ClaimStatus.EXTRACTING

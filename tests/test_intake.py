@@ -4,6 +4,7 @@ Covers the happy path on pkt-001 (AC-1, AC-2) and the review pause (AC-7).
 """
 
 import uuid
+from dataclasses import replace
 from typing import Any
 
 from langgraph.types import Command
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session
 from claim_intake.db.models import Document, EvidenceUnit, ExtractedField
 from claim_intake.fields import FieldName
 from claim_intake.graph.flow import thread_config
-from claim_intake.llm.fake import scripted_reply
+from claim_intake.llm.fake import ScriptedLine, scripted_reply
 from claim_intake.units import split_units
 from conftest import Intake, IntakeFactory, LogCollector
 from intake_helpers import dev_packet, expected_positions, packet_body, packet_lines
@@ -136,3 +137,59 @@ def test_a_node_log_line_carries_the_claim_id(
     assert len(finished) == 1
     assert getattr(finished[0], "claim_id", None) == str(claim_id)
     assert finished[0].event_data == {"status": "pending_review", "found": 15, "absent": 4}
+
+
+def test_every_extraction_log_line_carries_the_request_and_claim_ids(
+    intake: IntakeFactory, extract_log: LogCollector
+) -> None:
+    """The request id the caller sent follows the work into the graph's thread,
+    on every line, drops included."""
+    packet = dev_packet(0)
+    lines = [
+        replace(line, value="mother") if line.name == "reporter_relationship" else line
+        for line in packet_lines(packet)
+    ]
+    app = intake(scripted_reply(lines))
+    response = app.client.post(
+        "/api/claims", json=packet_body(packet), headers={"X-Request-ID": "req-intake-1"}
+    )
+    assert response.headers["X-Request-ID"] == "req-intake-1"
+    claim_id = response.json()["id"]
+
+    names = {r.getMessage() for r in extract_log.records}
+    assert {"extraction.attempt", "citation.dropped", "extraction.finished"} <= names
+    for record in extract_log.records:
+        assert getattr(record, "request_id", None) == "req-intake-1", record.getMessage()
+        assert getattr(record, "claim_id", None) == claim_id, record.getMessage()
+
+
+def test_the_document_is_stored_exactly_as_received(
+    intake: IntakeFactory, db_session: Session
+) -> None:
+    """Value sourcing: kind, text and source_ref byte for byte; units count only
+    non blank lines and keep their spaces, with no carriage return."""
+    text = "Claim form  \r\n\r\nInsured: Kim Lee \r\n   \r\n\tVehicle: Kia\r\n"
+    source_ref = "upload/7  "
+    app = intake(scripted_reply([ScriptedLine(f.value, None) for f in FieldName]))
+    response = app.client.post(
+        "/api/claims", json={"text": text, "kind": "form", "source_ref": source_ref}
+    )
+    assert response.status_code == 201, response.text
+    claim_id = uuid.UUID(response.json()["id"])
+
+    document = db_session.execute(
+        select(Document).where(Document.claim_id == claim_id)
+    ).scalar_one()
+    assert (document.kind.value, document.text, document.source_ref) == ("form", text, source_ref)
+    assert document.claim_version == 1
+    units = db_session.execute(
+        select(EvidenceUnit.position, EvidenceUnit.text)
+        .where(EvidenceUnit.document_id == document.id)
+        .order_by(EvidenceUnit.position)
+    ).all()
+    assert [tuple(u) for u in units] == [
+        (0, "Claim form  "),
+        (1, "Insured: Kim Lee "),
+        (2, "\tVehicle: Kia"),
+    ]
+    assert app.fake.received == [["Claim form  ", "Insured: Kim Lee ", "\tVehicle: Kia"]]
