@@ -25,7 +25,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from claim_intake.api.app import create_app
-from claim_intake.config import DEFAULT_MODEL, MigrateSettings, PostgresUrl, Settings
+from claim_intake.config import (
+    DEFAULT_MODEL,
+    ExtractionSettings,
+    MigrateSettings,
+    PostgresUrl,
+    Settings,
+)
 from claim_intake.db import migrate
 from claim_intake.db.engine import make_engine
 from claim_intake.db.models import Claim, Document, EvidenceUnit
@@ -73,14 +79,13 @@ def migrate_settings() -> MigrateSettings:
     )
 
 
-def build_settings(database_url: str, **overrides: object) -> Settings:
-    """App settings with every field given, so nothing comes from the shell or .env.
+def _extraction_values() -> dict[str, object]:
+    """Every extraction setting, so nothing comes from the shell or .env.
 
-    The API key is a fresh random token: the fake client never sends it anywhere.
+    The API key is a fresh random token: fakes and mock transports never send
+    it anywhere.
     """
-    values: dict[str, object] = {
-        "database_url": database_url,
-        "log_level": "WARNING",
+    return {
         "anthropic_api_key": SecretStr(secrets.token_hex(8)),
         "extraction_model": DEFAULT_MODEL,
         "extraction_effort": "medium",
@@ -90,6 +95,17 @@ def build_settings(database_url: str, **overrides: object) -> Settings:
         "anthropic_timeout_seconds": 60,
         "max_document_chars": 5000,
     }
+
+
+def build_extraction_settings(**overrides: object) -> ExtractionSettings:
+    """Extraction settings with every field given (the loader's and the client's)."""
+    values = _extraction_values() | overrides
+    return ExtractionSettings(_env_file=None, **values)  # type: ignore[arg-type]
+
+
+def build_settings(database_url: str, **overrides: object) -> Settings:
+    """App settings with every field given, so nothing comes from the shell or .env."""
+    values = {"database_url": database_url, "log_level": "WARNING"} | _extraction_values()
     values.update(overrides)
     return Settings(_env_file=None, **values)  # type: ignore[arg-type]
 

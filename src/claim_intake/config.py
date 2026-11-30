@@ -73,6 +73,30 @@ class ExtractionSettings(BaseSettings):
     max_document_chars: Annotated[int, Field(ge=100, le=20000)] = 5000
 
 
+# The SDK's own backoff between tries: 0.5 seconds doubling, capped at 8
+# (read in the installed anthropic 2.14.0 source). A server `retry-after` can
+# be longer; spec 0004 accepts that as a stated limit.
+SDK_MAX_BACKOFF_SECONDS = 8
+TIMEOUT_MARGIN_FRACTION = 0.10
+TIMEOUT_MARGIN_MIN_SECONDS = 30
+
+
+def request_timeout_seconds(settings: ExtractionSettings) -> float:
+    """How long one intake request can take on the server, plus a margin.
+
+    Every attempt's every SDK try running to its timeout, plus the SDK's
+    backoff pauses, plus the larger of 10% or 30 seconds. The loader waits
+    this long, so it never gives up on a claim the server is still extracting
+    within its own limits. About 431 seconds at the defaults.
+    """
+    attempts = settings.extraction_max_attempts
+    retries = settings.anthropic_max_retries
+    calls = attempts * (retries + 1) * settings.anthropic_timeout_seconds
+    pauses = attempts * retries * SDK_MAX_BACKOFF_SECONDS
+    total = calls + pauses
+    return total + max(total * TIMEOUT_MARGIN_FRACTION, TIMEOUT_MARGIN_MIN_SECONDS)
+
+
 class Settings(ExtractionSettings):
     """Settings for the app process."""
 

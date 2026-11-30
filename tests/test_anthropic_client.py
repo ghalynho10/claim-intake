@@ -6,14 +6,12 @@ check against the real API is `test_live.py`, run only with `-m live`.
 """
 
 import json
-import secrets
 from collections.abc import Callable
 from typing import Any
 
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
 from sqlalchemy.orm import Session, sessionmaker
 
 from claim_intake.api.app import create_app
@@ -22,25 +20,13 @@ from claim_intake.llm.anthropic_client import AnthropicModelClient, request_mess
 from claim_intake.llm.client import ModelCallError
 from claim_intake.llm.parse import parse_reply
 from claim_intake.llm.prompt import INSTRUCTION, SYSTEM_PROMPT
-from conftest import build_settings
+from conftest import build_extraction_settings, build_settings
 from intake_helpers import spike_fixture
 
 Handler = Callable[[httpx2.Request], httpx2.Response]
 
 
-def _settings(**overrides: object) -> ExtractionSettings:
-    values: dict[str, object] = {
-        "anthropic_api_key": SecretStr(secrets.token_hex(8)),
-        "extraction_model": DEFAULT_MODEL,
-        "extraction_effort": "medium",
-        "extraction_max_tokens": 2000,
-        "extraction_max_attempts": 2,
-        "anthropic_max_retries": 0,
-        "anthropic_timeout_seconds": 60,
-        "max_document_chars": 5000,
-    }
-    values.update(overrides)
-    return ExtractionSettings(_env_file=None, **values)  # type: ignore[arg-type]
+_settings = build_extraction_settings
 
 
 def _client(handler: Handler, settings: ExtractionSettings | None = None) -> AnthropicModelClient:
