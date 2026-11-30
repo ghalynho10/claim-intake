@@ -1,0 +1,193 @@
+"""Turning a model reply into 19 checked fields (spec 0004, Parsing and checking).
+
+Pure functions over the reply's plain JSON: the real client, the fake and a
+stored `raw_reply` all go through `parse_reply`. Nothing the model writes is
+trusted: only known field names count, and a value is `found` only with a
+citation that survives the checks. Anything else is `absent`.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+
+from claim_intake.fields import FieldName
+from claim_intake.llm.client import JsonObject
+
+_FIELD_NAMES = {f.value: f for f in FieldName}
+_ABSENT = "absent"
+
+
+@dataclass(frozen=True)
+class Span:
+    """A cited unit range, `[start, end)` in unit positions."""
+
+    start: int
+    end: int
+
+
+@dataclass(frozen=True)
+class ParsedField:
+    """One field after parsing: a value with its citations, or nothing."""
+
+    name: FieldName
+    value: str | None = None
+    citations: tuple[Span, ...] = ()
+
+    @property
+    def found(self) -> bool:
+        return self.value is not None and bool(self.citations)
+
+
+@dataclass(frozen=True)
+class Drop:
+    """A citation or value the checks threw away, with the reason (no text)."""
+
+    field: FieldName | None
+    reason: str
+
+
+@dataclass(frozen=True)
+class ParsedReply:
+    """The 19 fields in `FieldName` order, plus counts for the attempt log."""
+
+    fields: tuple[ParsedField, ...]
+    field_lines: int
+    ignored_lines: int
+    drops: tuple[Drop, ...] = ()
+
+
+@dataclass
+class _Line:
+    text: str
+    start: int
+    end: int
+    name: FieldName | None = None
+    value: str = ""
+    citations: list[JsonObject] = field(default_factory=list)
+
+
+def _text_blocks(raw: JsonObject) -> list[tuple[str, list[JsonObject]]]:
+    """The reply's text blocks in order, each with its citation objects.
+
+    Thinking and redacted thinking blocks are skipped: only text is the answer.
+    """
+    content = raw.get("content")
+    if not isinstance(content, list):
+        return []
+    blocks: list[tuple[str, list[JsonObject]]] = []
+    for block in content:
+        if not isinstance(block, dict) or block.get("type") != "text":
+            continue
+        text = block.get("text")
+        if not isinstance(text, str):
+            continue
+        cites = block.get("citations")
+        cite_list = [c for c in cites if isinstance(c, dict)] if isinstance(cites, list) else []
+        blocks.append((text, cite_list))
+    return blocks
+
+
+def _split_lines(joined: str) -> list[_Line]:
+    lines: list[_Line] = []
+    start = 0
+    for part in joined.split("\n"):
+        lines.append(_Line(text=part, start=start, end=start + len(part)))
+        start += len(part) + 1
+    return lines
+
+
+def _name_lines(lines: list[_Line]) -> int:
+    """Mark each `name: value` line with its field; return the count of other lines."""
+    ignored = 0
+    for line in lines:
+        stripped = line.text.strip()
+        if not stripped:
+            continue
+        name, sep, value = stripped.partition(":")
+        known = _FIELD_NAMES.get(name.strip()) if sep else None
+        if known is None:
+            ignored += 1
+            continue
+        line.name = known
+        line.value = value.strip()
+    return ignored
+
+
+def _attach_citations(
+    joined: str, lines: list[_Line], blocks: list[tuple[int, int, list[JsonObject]]]
+) -> list[Drop]:
+    """Give each cited block's citations to the one field line it overlaps.
+
+    A cited block usually holds only the value, so it overlaps part of its line.
+    A leading or trailing newline in the block is ignored. A block overlapping
+    two or more field lines, or none, loses its citations.
+    """
+    drops: list[Drop] = []
+    for start, end, cites in blocks:
+        text = joined[start:end]
+        lo = start + len(text) - len(text.lstrip("\n"))
+        hi = end - (len(text) - len(text.rstrip("\n")))
+        hits = [
+            line
+            for line in lines
+            if line.name is not None and lo < hi and line.start < hi and lo < line.end
+        ]
+        if len(hits) == 1:
+            hits[0].citations.extend(cites)
+        else:
+            drops.extend(Drop(None, "ambiguous_block") for _ in cites)
+    return drops
+
+
+def _span(cite: JsonObject, unit_count: int) -> Span | None:
+    start, end = cite.get("start_block_index"), cite.get("end_block_index")
+    if cite.get("type") != "content_block_location":
+        return None
+    if not isinstance(start, int) or not isinstance(end, int):
+        return None
+    if not 0 <= start < end <= unit_count:
+        return None
+    return Span(start, end)
+
+
+def parse_reply(raw: JsonObject, units: Sequence[str]) -> ParsedReply:
+    """Read the reply's field lines and keep each value only with a citation."""
+    blocks = _text_blocks(raw)
+    joined = ""
+    cited: list[tuple[int, int, list[JsonObject]]] = []
+    for text, cites in blocks:
+        if cites:
+            cited.append((len(joined), len(joined) + len(text), cites))
+        joined += text
+
+    lines = _split_lines(joined)
+    ignored = _name_lines(lines)
+    drops = _attach_citations(joined, lines, cited)
+
+    by_name: dict[FieldName, list[_Line]] = {}
+    for line in lines:
+        if line.name is not None:
+            by_name.setdefault(line.name, []).append(line)
+
+    fields: list[ParsedField] = []
+    for name in FieldName:
+        found = by_name.get(name, [])
+        # A missing or repeated line is never guessed between: the field is absent.
+        if len(found) != 1:
+            fields.append(ParsedField(name))
+            continue
+        line = found[0]
+        if not line.value or line.value.lower() == _ABSENT:
+            fields.append(ParsedField(name))
+            continue
+        spans = [s for s in (_span(c, len(units)) for c in line.citations) if s is not None]
+        if not spans:
+            fields.append(ParsedField(name))
+            continue
+        fields.append(ParsedField(name, line.value, tuple(spans)))
+
+    return ParsedReply(
+        fields=tuple(fields),
+        field_lines=sum(len(v) for v in by_name.values()),
+        ignored_lines=ignored,
+        drops=tuple(drops),
+    )

@@ -1,0 +1,329 @@
+{
+  "_about": "A real reply from spike 0005 (pkt-001-A, prompt spike-v1, claude-sonnet-5-5), copied here because it is synthetic data and no code or test may read docs/. units are the document blocks that request sent.",
+  "units": [
+    "From: Tariq Whitfield <sw8698@example.com>",
+    "To: claims@example.com",
+    "Date: Sat, 13 Jun 2026 20:08:34 -0500",
+    "Subject: Car accident",
+    "Hi,",
+    "I am writing to report a car accident.",
+    "The policyholder is my parent.",
+    "It happened on June 12, 2026.",
+    "It was at about 12:26.",
+    "It happened at 278 Aspen Court, Oakridge, CA.",
+    "What happened: Struck head on by a car that crossed the center line.",
+    "Our car is a Volkswagen Tiguan.",
+    "Zara Castillo was driving.",
+    "The other driver was  Noor Haddad.",
+    "Their insurance is with Northwind Indemnity.",
+    "Someone was hurt.",
+    "The passenger Arjun Varga went to urgent care.",
+    "The police came and took a report. ",
+    "You can call me at 555-0141.",
+    "Thanks,",
+    "Tariq Whitfield"
+  ],
+  "reply": {
+    "id": "msg_spike_pkt001_a",
+    "container": null,
+    "content": [
+      {
+        "text": "policy_number: absent\nreporter_name: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Tariq Whitfield",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 21,
+            "start_block_index": 20,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Tariq Whitfield",
+        "type": "text"
+      },
+      {
+        "text": "\nreporter_contact: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "You can call me at 555-0141.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 19,
+            "start_block_index": 18,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "555-0141",
+        "type": "text"
+      },
+      {
+        "text": "\nreporter_relationship: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The policyholder is my parent.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 7,
+            "start_block_index": 6,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "parent",
+        "type": "text"
+      },
+      {
+        "text": "\nloss_date: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "It happened on June 12, 2026.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 8,
+            "start_block_index": 7,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "June 12, 2026",
+        "type": "text"
+      },
+      {
+        "text": "\nloss_time: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "It was at about 12:26.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 9,
+            "start_block_index": 8,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "12:26",
+        "type": "text"
+      },
+      {
+        "text": "\nloss_location: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "It happened at 278 Aspen Court, Oakridge, CA.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 10,
+            "start_block_index": 9,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "278 Aspen Court, Oakridge, CA",
+        "type": "text"
+      },
+      {
+        "text": "\nloss_description: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "What happened: Struck head on by a car that crossed the center line.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 11,
+            "start_block_index": 10,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Struck head on by a car that crossed the center line",
+        "type": "text"
+      },
+      {
+        "text": "\nvehicle_year: absent\nvehicle_make: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Our car is a Volkswagen Tiguan.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 12,
+            "start_block_index": 11,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Volkswagen",
+        "type": "text"
+      },
+      {
+        "text": "\nvehicle_model: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Our car is a Volkswagen Tiguan.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 12,
+            "start_block_index": 11,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Tiguan",
+        "type": "text"
+      },
+      {
+        "text": "\ndriver_name: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Zara Castillo was driving.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 13,
+            "start_block_index": 12,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Zara Castillo",
+        "type": "text"
+      },
+      {
+        "text": "\nother_party_name: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The other driver was  Noor Haddad.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 14,
+            "start_block_index": 13,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Noor Haddad",
+        "type": "text"
+      },
+      {
+        "text": "\nother_party_vehicle: absent\nother_party_insurer: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Their insurance is with Northwind Indemnity.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 15,
+            "start_block_index": 14,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Northwind Indemnity",
+        "type": "text"
+      },
+      {
+        "text": "\ninjuries_reported: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Someone was hurt.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 16,
+            "start_block_index": 15,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "yes",
+        "type": "text"
+      },
+      {
+        "text": "\ninjuries_who: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The passenger Arjun Varga went to urgent care.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 17,
+            "start_block_index": 16,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Arjun Varga",
+        "type": "text"
+      },
+      {
+        "text": "\npolice_report_filed: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The police came and took a report. ",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 18,
+            "start_block_index": 17,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "yes",
+        "type": "text"
+      },
+      {
+        "text": "\npolice_report_number: absent",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-sonnet-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 2020,
+      "output_tokens": 536,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

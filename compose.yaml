@@ -48,6 +48,8 @@ services:
     environment:
       DATABASE_URL: postgresql://claim_app:${CLAIM_APP_PASSWORD:-claim_app}@db:5432/${POSTGRES_DB:-claim_intake}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # Empty by default so a fresh clone still runs; intake answers 503 without it.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:

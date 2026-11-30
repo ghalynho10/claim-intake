@@ -1,19 +1,22 @@
 """Typed settings read from the environment (and a local, uncommitted `.env`).
 
-Two classes keep credentials apart:
+Three classes keep credentials apart:
 
-* `Settings` is what the app process holds: the `claim_app` URL and the log level.
+* `ExtractionSettings` holds the model and limit settings and the API key, and no
+  database URL, so the loader can run on a machine with no database.
+* `Settings` is what the app process holds: the extraction settings plus the
+  `claim_app` URL and the log level.
 * `MigrateSettings` is what the one shot migrate job holds: the owner and
   superuser URLs as well. The app never loads it.
 
 Real environment variables win over `.env`. Each tunable setting arrives with the
-feature that first uses it; none exist yet.
+feature that first uses it (feature 5 brought the extraction ones).
 """
 
 import sys
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, ValidationError
+from pydantic import AfterValidator, Field, SecretStr, StringConstraints, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
@@ -32,16 +35,46 @@ def _check_postgres_url(value: str) -> str:
     return value
 
 
+def _blank_is_unset(value: SecretStr | None) -> SecretStr | None:
+    # compose passes an empty default, so an empty or blank key means "not set".
+    if value is not None and not value.get_secret_value().strip():
+        return None
+    return value
+
+
 PostgresUrl = Annotated[str, AfterValidator(_check_postgres_url)]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
+Effort = Literal["low", "medium", "high"]
+ApiKey = Annotated[SecretStr | None, AfterValidator(_blank_is_unset)]
+ModelName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+DEFAULT_MODEL = "claude-sonnet-5-5"
 
 _COMMON = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
 
-class Settings(BaseSettings):
-    """Settings for the app process."""
+class ExtractionSettings(BaseSettings):
+    """What one extraction call needs: model, limits and the key (spec 0004).
+
+    Ranges are independent on purpose: tokens per second has never been
+    measured, so no setting is checked against another.
+    """
 
     model_config = _COMMON
+
+    anthropic_api_key: ApiKey = None
+    extraction_model: ModelName = DEFAULT_MODEL
+    extraction_effort: Effort = "medium"
+    # Replies use about 520 tokens; a lower cap would cut every one off.
+    extraction_max_tokens: Annotated[int, Field(ge=1024, le=8000)] = 2000
+    extraction_max_attempts: Annotated[int, Field(ge=1, le=3)] = 2
+    anthropic_max_retries: Annotated[int, Field(ge=0, le=3)] = 2
+    anthropic_timeout_seconds: Annotated[int, Field(ge=15, le=120)] = 60
+    max_document_chars: Annotated[int, Field(ge=100, le=20000)] = 5000
+
+
+class Settings(ExtractionSettings):
+    """Settings for the app process."""
 
     database_url: PostgresUrl
     log_level: LogLevel = "INFO"
