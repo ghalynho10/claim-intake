@@ -2,8 +2,10 @@
 
 import secrets
 from pathlib import Path
+from typing import Any
 
 import pytest
+import yaml
 
 from claim_intake.api.app import create_app
 from claim_intake.config import (
@@ -14,6 +16,7 @@ from claim_intake.config import (
     load_or_exit,
 )
 
+ROOT = Path(__file__).resolve().parent.parent
 SECRET = secrets.token_hex(8)
 
 EXTRACTION_ENV = (
@@ -190,3 +193,30 @@ def test_range_edges_are_accepted(monkeypatch: pytest.MonkeyPatch, name: str, ed
     monkeypatch.setenv(name, edge)
     settings = load_or_exit(ExtractionSettings)
     assert getattr(settings, name.lower()) == int(edge)
+
+
+def _compose_app() -> dict[str, Any]:
+    compose: dict[str, Any] = yaml.safe_load((ROOT / "compose.yaml").read_text())
+    app: dict[str, Any] = compose["services"]["app"]
+    return app
+
+
+def test_every_extraction_setting_reaches_the_app_container() -> None:
+    """The server must run with the values the loader reads from `.env`."""
+    environment = _compose_app()["environment"]
+    assert {name.upper() for name in ExtractionSettings.model_fields} == set(EXTRACTION_ENV)
+    assert set(EXTRACTION_ENV) <= set(environment)
+
+
+def test_compose_passes_the_tunables_by_name_with_no_default_of_its_own() -> None:
+    """No value in compose: set in the shell or `.env` it passes through, unset it
+    stays unset, so the default in config.py is the only one."""
+    environment = _compose_app()["environment"]
+    for name in EXTRACTION_ENV:
+        if name != "ANTHROPIC_API_KEY":
+            assert environment[name] is None, name
+
+
+def test_the_app_container_gets_no_env_file() -> None:
+    """An env_file would hand the app the owner and superuser URLs too."""
+    assert "env_file" not in _compose_app()
