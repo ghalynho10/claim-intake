@@ -48,6 +48,19 @@ services:
     environment:
       DATABASE_URL: postgresql://claim_app:${CLAIM_APP_PASSWORD:-claim_app}@db:5432/${POSTGRES_DB:-claim_intake}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # Empty by default so a fresh clone still runs; intake answers 503 without it.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Passed through by name from your shell or .env, so the server runs with
+      # the same values the loader reads. Unset here means unset in the
+      # container, so the default in config.py applies. No env_file: it would
+      # hand the app the owner and superuser URLs too.
+      EXTRACTION_MODEL:
+      EXTRACTION_EFFORT:
+      EXTRACTION_MAX_TOKENS:
+      EXTRACTION_MAX_ATTEMPTS:
+      ANTHROPIC_MAX_RETRIES:
+      ANTHROPIC_TIMEOUT_SECONDS:
+      MAX_DOCUMENT_CHARS:
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:

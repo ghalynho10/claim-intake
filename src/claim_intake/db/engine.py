@@ -11,9 +11,12 @@ HEALTH_STATEMENT_TIMEOUT_MS = 2000
 
 
 def make_engine(database_url: str) -> Engine:
+    """The one engine factory. `hide_parameters` keeps bound values (document
+    text, claim values) out of every database error message and traceback."""
     return create_engine(
         sqlalchemy_url(database_url),
         pool_pre_ping=True,
+        hide_parameters=True,
         connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS},
     )
 

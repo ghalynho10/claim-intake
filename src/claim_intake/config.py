@@ -1,19 +1,22 @@
 """Typed settings read from the environment (and a local, uncommitted `.env`).
 
-Two classes keep credentials apart:
+Three classes keep credentials apart:
 
-* `Settings` is what the app process holds: the `claim_app` URL and the log level.
+* `ExtractionSettings` holds the model and limit settings and the API key, and no
+  database URL, so the loader can run on a machine with no database.
+* `Settings` is what the app process holds: the extraction settings plus the
+  `claim_app` URL and the log level.
 * `MigrateSettings` is what the one shot migrate job holds: the owner and
   superuser URLs as well. The app never loads it.
 
 Real environment variables win over `.env`. Each tunable setting arrives with the
-feature that first uses it; none exist yet.
+feature that first uses it (feature 5 brought the extraction ones).
 """
 
 import sys
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, ValidationError
+from pydantic import AfterValidator, Field, SecretStr, StringConstraints, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
@@ -32,16 +35,70 @@ def _check_postgres_url(value: str) -> str:
     return value
 
 
+def _blank_is_unset(value: SecretStr | None) -> SecretStr | None:
+    # compose passes an empty default, so an empty or blank key means "not set".
+    if value is not None and not value.get_secret_value().strip():
+        return None
+    return value
+
+
 PostgresUrl = Annotated[str, AfterValidator(_check_postgres_url)]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
+Effort = Literal["low", "medium", "high"]
+ApiKey = Annotated[SecretStr | None, AfterValidator(_blank_is_unset)]
+ModelName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+DEFAULT_MODEL = "claude-sonnet-5-5"
 
 _COMMON = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
 
-class Settings(BaseSettings):
-    """Settings for the app process."""
+class ExtractionSettings(BaseSettings):
+    """What one extraction call needs: model, limits and the key (spec 0004).
+
+    Ranges are independent on purpose: tokens per second has never been
+    measured, so no setting is checked against another.
+    """
 
     model_config = _COMMON
+
+    anthropic_api_key: ApiKey = None
+    extraction_model: ModelName = DEFAULT_MODEL
+    extraction_effort: Effort = "medium"
+    # Replies use about 520 tokens; a lower cap would cut every one off.
+    extraction_max_tokens: Annotated[int, Field(ge=1024, le=8000)] = 2000
+    extraction_max_attempts: Annotated[int, Field(ge=1, le=3)] = 2
+    anthropic_max_retries: Annotated[int, Field(ge=0, le=3)] = 2
+    anthropic_timeout_seconds: Annotated[int, Field(ge=15, le=120)] = 60
+    max_document_chars: Annotated[int, Field(ge=100, le=20000)] = 5000
+
+
+# The SDK's own backoff between tries: 0.5 seconds doubling, capped at 8
+# (read in the installed anthropic 2.14.0 source). A server `retry-after` can
+# be longer; spec 0004 accepts that as a stated limit.
+SDK_MAX_BACKOFF_SECONDS = 8
+TIMEOUT_MARGIN_FRACTION = 0.10
+TIMEOUT_MARGIN_MIN_SECONDS = 30
+
+
+def request_timeout_seconds(settings: ExtractionSettings) -> float:
+    """How long one intake request can take on the server, plus a margin.
+
+    Every attempt's every SDK try running to its timeout, plus the SDK's
+    backoff pauses, plus the larger of 10% or 30 seconds. The loader waits
+    this long, so it never gives up on a claim the server is still extracting
+    within its own limits. About 431 seconds at the defaults.
+    """
+    attempts = settings.extraction_max_attempts
+    retries = settings.anthropic_max_retries
+    calls = attempts * (retries + 1) * settings.anthropic_timeout_seconds
+    pauses = attempts * retries * SDK_MAX_BACKOFF_SECONDS
+    total = calls + pauses
+    return total + max(total * TIMEOUT_MARGIN_FRACTION, TIMEOUT_MARGIN_MIN_SECONDS)
+
+
+class Settings(ExtractionSettings):
+    """Settings for the app process."""
 
     database_url: PostgresUrl
     log_level: LogLevel = "INFO"

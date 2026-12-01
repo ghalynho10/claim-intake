@@ -8,7 +8,9 @@ license-files = ["LICENSE"]
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20.1",
+    "anthropic>=2.14.0",
     "fastapi>=0.163.2",
+    "langgraph>=1.2.24",
     "langgraph-checkpoint-postgres>=3.2.1",
     "psycopg[binary]>=3.3.9",
     "pydantic-settings>=2.16.3",

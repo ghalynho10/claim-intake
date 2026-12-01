@@ -39,9 +39,12 @@ class QuietPathsFilter(logging.Filter):
         return True
 
 
+EventValue = str | int | float | bool | None
+
+
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
-        entry = {
+        entry: dict[str, object] = {
             "ts": datetime.fromtimestamp(record.created, tz=UTC).isoformat(timespec="milliseconds"),
             "level": record.levelname,
             "logger": record.name,
@@ -50,7 +53,19 @@ class JsonFormatter(logging.Formatter):
             "claim_id": getattr(record, "claim_id", None),
             "exc": self.formatException(record.exc_info) if record.exc_info else None,
         }
+        data = getattr(record, "event_data", None)
+        if data is not None:
+            entry["data"] = data
         return json.dumps(entry, default=str)
+
+
+def log_event(logger: logging.Logger, event: str, **data: EventValue) -> None:
+    """Log one named event with its numbers and names under `data`.
+
+    Values are scalars only, so a caller cannot pass a document, a value or a
+    citation text by accident through a nested structure.
+    """
+    logger.info(event, extra={"event_data": data})
 
 
 def configure(level: str = "INFO") -> None:

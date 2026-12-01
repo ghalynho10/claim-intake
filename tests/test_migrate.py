@@ -17,7 +17,7 @@ from claim_intake.db.urls import database_name, username, with_database
 
 PYPROJECT = Path(__file__).resolve().parent.parent / "pyproject.toml"
 
-# Spec 0002, AC-1: the model tables, by schema.
+# Spec 0002, AC-1: the model tables, by schema, plus spec 0004's extraction_run.
 EXPECTED_TABLES = {
     ("public", "claim"),
     ("public", "document"),
@@ -26,6 +26,7 @@ EXPECTED_TABLES = {
     ("public", "citation"),
     ("public", "claim_decision"),
     ("public", "decision_log"),
+    ("public", "extraction_run"),
     ("claims_system", "claim_record"),
 }
 
@@ -162,7 +163,8 @@ def test_migrate_is_idempotent(migrate_settings: MigrateSettings, engine: Engine
 
 
 # Spec 0002, Constraint names: every unique, foreign key, CHECK and index name,
-# by table, besides the primary keys (added below).
+# by table, besides the primary keys (added below). Renaming one is a breaking
+# change.
 CONSTRAINT_NAMES = {
     "claim": {"ck_claim_status", "ck_claim_version_min"},
     "document": {
@@ -211,6 +213,15 @@ CONSTRAINT_NAMES = {
         "ck_decision_log_action_fields",
         "ix_decision_log_claim_id",
         "ix_decision_log_decision_id",
+    },
+    # Spec 0004, Data model. The unique index leads with claim_id, so it also
+    # serves lookups by claim.
+    "extraction_run": {
+        "uq_extraction_run_claim_id",
+        "fk_extraction_run_claim_id_claim",
+        "ck_extraction_run_claim_version_min",
+        "ck_extraction_run_attempt_min",
+        "ck_extraction_run_outcome",
     },
     "claim_record": {
         "uq_claim_record_idempotency_key",
