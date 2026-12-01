@@ -2,6 +2,7 @@
 
 import logging
 import secrets
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -95,6 +96,43 @@ def test_an_invalid_body_gets_422_from_validation(
     response = app.client.post("/api/claims", json=body)
     assert response.status_code == 422
     assert _claims(db_session) == before
+    assert app.fake.calls == 0
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # A NUL in the text: the error's input would be the text itself.
+        lambda marker: {"text": f"{marker}\x00", "kind": "email"},
+        # A missing kind: the error's input would be the whole body.
+        lambda marker: {"text": marker, "source_ref": marker},
+        # A wrong kind: the error's input would be the kind sent.
+        lambda marker: {"text": marker, "kind": marker},
+    ],
+)
+def test_a_422_never_echoes_the_submitted_values(
+    intake: IntakeFactory, body: Callable[[str], dict[str, Any]]
+) -> None:
+    marker = f"Claim {secrets.token_hex(8)}"
+    app = intake(ALL_ABSENT)
+    response = app.client.post("/api/claims", json=body(marker))
+    assert response.status_code == 422
+    assert marker not in response.text
+    for error in response.json()["detail"]:
+        assert set(error) == {"loc", "msg", "type"}
+
+
+def test_a_nul_in_source_ref_gets_422_and_stores_nothing(
+    intake: IntakeFactory, db_session: Session
+) -> None:
+    app = intake(ALL_ABSENT)
+    response = app.client.post(
+        "/api/claims",
+        json={"text": "Policy P-1\nLoss date 2026-01-02", "kind": "email", "source_ref": "P-1\x00"},
+    )
+    assert response.status_code == 422
+    assert [error["loc"] for error in response.json()["detail"]] == [["body", "source_ref"]]
+    assert _claims(db_session) == 0
     assert app.fake.calls == 0
 
 

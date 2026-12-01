@@ -1,10 +1,13 @@
 """The api layer's typed errors and the one place that maps them to responses.
 
 Each error's message is fixed text written here, so a response never echoes
-document text, claim values, secrets or URLs.
+document text, claim values, secrets or URLs. A body that fails validation gets
+each error's location, message and type only: never its input or context, which
+would carry the submitted values back.
 """
 
 from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 
@@ -50,6 +53,16 @@ def _rejected(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
 
 
+def _invalid_request(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, RequestValidationError)
+    errors = [
+        {"loc": list(error["loc"]), "msg": error["msg"], "type": error["type"]}
+        for error in exc.errors()
+    ]
+    return JSONResponse({"detail": errors}, status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
+
+
 def register_error_handlers(app: FastAPI) -> None:
     """Map every typed api error to its response, in this one place."""
     app.add_exception_handler(IntakeRejected, _rejected)
+    app.add_exception_handler(RequestValidationError, _invalid_request)

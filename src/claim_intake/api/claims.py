@@ -27,12 +27,12 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/claims", tags=["claims"])
 
 
-def _no_nul(text: str) -> str:
+def _no_nul(value: str) -> str:
     # Postgres text cannot hold a NUL character; refuse it here (422) rather
     # than fail at insert time (500).
-    if "\x00" in text:
-        raise ValueError("text contains a NUL character")
-    return text
+    if "\x00" in value:
+        raise ValueError("contains a NUL character")
+    return value
 
 
 class ClaimIn(BaseModel):
@@ -40,7 +40,7 @@ class ClaimIn(BaseModel):
 
     text: Annotated[str, AfterValidator(_no_nul)]
     kind: DocumentKind
-    source_ref: str | None = None
+    source_ref: Annotated[str, AfterValidator(_no_nul)] | None = None
 
 
 class CitationOut(BaseModel):
