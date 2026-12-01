@@ -27,6 +27,7 @@ uv run mypy src/claim_intake
 uv run pre-commit run --all-files
 uv run lint-imports                        # import contract: only claim_intake.claims_system imports its table models
 uv run python -m claim_intake.generator    # write the 20 synthetic dev packets to data/dev/ (--force replaces them)
+uv run --env-file .env python -m claim_intake.loader --packet pkt-001  # show the intake cost estimate without posting
 ```
 
 ## Specs
@@ -97,5 +98,7 @@ which /checkpoint reads and ages out.
 
 <!-- Nested AGENTS.md files are listed here as they are created -->
 - [src/claim_intake/generator/AGENTS.md](src/claim_intake/generator/AGENTS.md): the synthetic packet generator, its command, determinism and label rules
+- [src/claim_intake/graph/AGENTS.md](src/claim_intake/graph/AGENTS.md): the extraction graph, its durable state and review interrupt rules
+- [src/claim_intake/llm/AGENTS.md](src/claim_intake/llm/AGENTS.md): the model client seam, parsing rules and safe test fake
 
 _Drafted by /audit from the repo, worth a quick human pass. Edit freely: once a line stops matching this draft, later runs treat it as curated and will flag rather than overwrite it._

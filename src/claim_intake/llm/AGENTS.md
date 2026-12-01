@@ -1,0 +1,21 @@
+# claim_intake.llm
+
+## Layout
+
+`client.py` defines the typed `ModelClient` seam and the safe reply and error data.
+
+`anthropic_client.py` is the real Messages API adapter. `fake.py` makes reply shapes for tests without SDK objects or paid calls.
+
+`prompt.py` owns the prompt text, label, hash, and choice values. `parse.py` turns plain reply JSON into checked fields and citation drops.
+
+## Conventions
+
+The parser is pure. Real replies, fake replies, and stored `raw_reply` values all take the same parser path.
+
+Do not retain an SDK error message. `ModelCallError` keeps only its class name and request id, since an error can echo request details.
+
+A field is found only with a usable value and at least one valid citation. Record why every rejected citation or value was dropped, without claim text.
+
+Use `FakeModelClient` for normal tests. `pytest -m live` calls the paid provider and runs only after a cost estimate and the engineer's approval.
+
+_Drafted by /sync from the introducing change, worth a quick human pass._
