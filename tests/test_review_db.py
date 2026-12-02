@@ -2,6 +2,7 @@
 (spec 0005, AC-3, AC-4, AC-6, AC-8)."""
 
 import threading
+import time
 import uuid
 from collections.abc import Iterator
 
@@ -10,7 +11,7 @@ from sqlalchemy import Engine, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from claim_intake.claims_system.client import NewRecord, PostgresClaimsSystem
+from claim_intake.claims_system.client import NewRecord, PostgresClaimsSystem, WriteResult
 from claim_intake.claims_system.fake import FailingClaimsSystem
 from claim_intake.db import review
 from claim_intake.db.models import Claim, DecisionLog, ExtractedField
@@ -335,3 +336,47 @@ def test_two_approvals_at_once_make_one_decision(
     with Session(engine) as session:
         assert len(decisions(session, committed_claim)) == 1
         assert claim_row(session, committed_claim).status is ClaimStatus.APPROVED
+
+
+# --- two saves at once (AC-6, AC-8) -----------------------------------------
+
+
+class _SlowClaimsSystem(PostgresClaimsSystem):
+    """Holds the save transaction open after the insert, so the other save
+    reaches `lock_decision` while this one still owns the lock."""
+
+    def write(self, session: Session, record: NewRecord) -> WriteResult:
+        result = super().write(session, record)
+        time.sleep(0.3)
+        return result
+
+
+def test_two_saves_at_once_write_one_record(engine: Engine, committed_claim: uuid.UUID) -> None:
+    """The graph's save and a Retry (or two Retries) racing on one approved claim:
+    the second waits on `FOR UPDATE`, then sees the decision written. Without the
+    lock both would report SAVED off the idempotent insert."""
+    with Session(engine) as session, session.begin():
+        approve_claim(session, committed_claim, "Dana", {})
+    each_own_session = sessionmaker(engine, expire_on_commit=False)
+    barrier = threading.Barrier(2)
+    outcomes: list[SaveOutcome] = []
+    lock = threading.Lock()
+
+    def save() -> None:
+        barrier.wait()
+        outcome = save_approved(each_own_session, _SlowClaimsSystem(), committed_claim)
+        with lock:
+            outcomes.append(outcome)
+
+    threads = [threading.Thread(target=save) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+
+    assert sorted(outcomes) == sorted([SaveOutcome.SAVED, SaveOutcome.ALREADY_SAVED])
+    with Session(engine) as session:
+        assert len(records(session, committed_claim)) == 1
+        assert claim_row(session, committed_claim).status is ClaimStatus.SAVED
+        [decision] = decisions(session, committed_claim)
+        assert decision.write_status is WriteStatus.WRITTEN
