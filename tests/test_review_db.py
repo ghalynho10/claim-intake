@@ -10,7 +10,7 @@ from sqlalchemy import Engine, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from claim_intake.claims_system.client import PostgresClaimsSystem
+from claim_intake.claims_system.client import NewRecord, PostgresClaimsSystem
 from claim_intake.claims_system.fake import FailingClaimsSystem
 from claim_intake.db import review
 from claim_intake.db.models import Claim, DecisionLog, ExtractedField
@@ -25,7 +25,8 @@ from claim_intake.db.states import (
 )
 from claim_intake.fields import FieldName
 from claim_intake.graph.save import SaveOutcome, save_approved
-from claim_intake.payload import payload_hash
+from claim_intake.payload import build_payload, payload_hash
+from conftest import LogCollector
 from review_helpers import (
     FOUND,
     claim_row,
@@ -216,6 +217,76 @@ def test_a_failed_save_leaves_the_approval_and_retry_writes_the_stored_payload(
 
     assert save_approved(sessions, client, claim_id) is SaveOutcome.ALREADY_SAVED
     assert len(records(db_session, claim_id)) == 1
+
+
+def test_decision_log_and_record_carry_the_claims_current_version(
+    db_session: Session, sessions: sessionmaker[Session]
+) -> None:
+    """covers: AC-3, AC-4. The version is read in the approval transaction, not assumed to be 1."""
+    claim_id = make_pending_claim(db_session)
+    db_session.execute(update(Claim).where(Claim.id == claim_id).values(version=3))
+    db_session.flush()
+
+    approve_claim(db_session, claim_id, "Dana", {FieldName.VEHICLE_YEAR: "2019"})
+    assert save_approved(sessions, PostgresClaimsSystem(), claim_id) is SaveOutcome.SAVED
+
+    assert claim_row(db_session, claim_id).version == 3
+    [decision] = decisions(db_session, claim_id)
+    assert decision.claim_version == 3
+    assert {log.claim_version for log in log_rows(db_session, claim_id)} == {3}
+    [record] = records(db_session, claim_id)
+    assert record.claim_version == 3
+
+
+def test_save_writes_nothing_once_the_claim_has_left_approved(
+    db_session: Session, sessions: sessionmaker[Session]
+) -> None:
+    """covers: AC-6. A pending decision alone is not enough: the claim must be `approved`."""
+    claim_id = make_pending_claim(db_session)
+    approve_claim(db_session, claim_id, "Dana", {})
+    _set_status(db_session, claim_id, ClaimStatus.REJECTED)
+
+    assert save_approved(sessions, PostgresClaimsSystem(), claim_id) is (
+        SaveOutcome.NOTHING_TO_SAVE
+    )
+
+    assert records(db_session, claim_id) == []
+    [decision] = decisions(db_session, claim_id)
+    assert decision.write_status is WriteStatus.PENDING
+    assert claim_row(db_session, claim_id).status is ClaimStatus.REJECTED
+
+
+@pytest.mark.parametrize("conflict", ["same_key_other_hash", "same_version_other_key"])
+def test_a_claims_system_conflict_fails_the_save_and_keeps_the_approval(
+    db_session: Session,
+    sessions: sessionmaker[Session],
+    app_log: LogCollector,
+    conflict: str,
+) -> None:
+    """covers: AC-7. Both conflicts return FAILED, never a silent success, and
+    the log names the error class only."""
+    claim_id = make_pending_claim(db_session)
+    approval = approve_claim(db_session, claim_id, "Dana", {})
+    other = build_payload(dict.fromkeys(FieldName, "someone else's value"))
+    if conflict == "same_key_other_hash":
+        # Another claim already holds this decision's key with a different payload.
+        squatter = NewRecord(uuid.uuid4(), 1, other, payload_hash(other), str(approval.decision_id))
+        expected_error, own_records = "IdempotencyConflict", 0
+    else:
+        # This claim version already has a record, under some other key.
+        squatter = NewRecord(claim_id, 1, other, payload_hash(other), "another-key")
+        expected_error, own_records = "ClaimsSystemError", 1
+    PostgresClaimsSystem().write(db_session, squatter)
+    db_session.flush()
+
+    assert save_approved(sessions, PostgresClaimsSystem(), claim_id) is SaveOutcome.FAILED
+
+    assert claim_row(db_session, claim_id).status is ClaimStatus.APPROVED
+    [decision] = decisions(db_session, claim_id)
+    assert decision.write_status is WriteStatus.PENDING
+    assert len(records(db_session, claim_id)) == own_records
+    [outcome] = app_log.events("review.save_outcome")
+    assert outcome.event_data == {"outcome": "failed", "error_type": expected_error}
 
 
 # --- two approvals at once (AC-6) -------------------------------------------

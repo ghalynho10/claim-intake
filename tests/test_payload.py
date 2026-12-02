@@ -34,6 +34,14 @@ def test_a_missing_field_is_refused() -> None:
         build_payload(values)
 
 
+def test_an_extra_field_is_refused() -> None:
+    """covers: AC-3 (the payload holds exactly the 19 names)."""
+    values: dict[object, str | None] = dict(_values())
+    values["not_a_field"] = "x"
+    with pytest.raises(ValueError, match="exactly one value per field"):
+        build_payload(values)  # type: ignore[arg-type]
+
+
 def test_hash_is_sha256_of_the_canonical_json() -> None:
     payload = {"b": "2", "a": None}
     expected = hashlib.sha256(b'{"a":null,"b":"2"}').hexdigest()

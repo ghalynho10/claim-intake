@@ -8,18 +8,19 @@ import uuid
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from claim_intake.db.models import Claim
-from claim_intake.db.states import ClaimStatus
+from claim_intake.db.claims import FieldResult, create_claim, save_fields
+from claim_intake.db.models import Claim, Document
+from claim_intake.db.states import ClaimStatus, DocumentKind, EvidenceStatus
 from claim_intake.fields import CHOICE_VALUES, FieldName
 from claim_intake.llm.fake import scripted_reply
-from claim_intake.ui.pages import STATIC_DIR, TEMPLATES_DIR
+from claim_intake.ui.pages import CLAIM_STATUS_TEXT, EVIDENCE_TEXT, STATIC_DIR, TEMPLATES_DIR
 from conftest import IntakeFactory
 from intake_helpers import dev_packet, packet_body, packet_lines
 from page_parser import Page
-from review_helpers import FOUND, UNITS, make_pending_claim, page_form
+from review_helpers import FOUND, UNITS, make_pending_claim, page_form, records
 
 FIELD_IDS = [f"f_{name.value}" for name in FieldName]
 
@@ -77,6 +78,56 @@ def test_choice_fields_are_selects_with_an_empty_option_only_when_absent(
     assert page.controls["f_policy_number"].tag == "input"
 
 
+def _claim_with_spans(
+    session: Session, cited: dict[FieldName, tuple[str, list[tuple[int, int]]]]
+) -> uuid.UUID:
+    """A pending claim on `UNITS` whose found fields carry the given unit ranges."""
+    claim_id = create_claim(
+        session, kind=DocumentKind.EMAIL, text="\n".join(UNITS), source_ref=None, units=UNITS
+    )
+    document_id = session.execute(
+        select(Document.id).where(Document.claim_id == claim_id)
+    ).scalar_one()
+    results = [
+        FieldResult(name, *cited[name]) if name in cited else FieldResult(name, None, [])
+        for name in FieldName
+    ]
+    save_fields(session, claim_id, document_id, results, len(UNITS))
+    session.flush()
+    return claim_id
+
+
+def test_a_range_and_several_citations_each_show_their_lines(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
+    """covers: AC-1, the text of each cited line, for a two line range and for
+    one field cited twice."""
+    claim_id = _claim_with_spans(
+        db_session,
+        {
+            FieldName.REPORTER_NAME: ("Ana Ruiz", [(1, 3)]),
+            FieldName.LOSS_DATE: ("2026-01-02", [(0, 1), (2, 3)]),
+        },
+    )
+    response = no_graph_client.get(f"/claims/{claim_id}")
+    page = Page(response.text)
+
+    reporter = page.text_by_id["f_reporter_name-evidence"]
+    assert f"Line 2 to 3: {UNITS[1]} {UNITS[2]}" in reporter
+    assert 'href="#line-2"' in response.text
+    loss_date = page.text_by_id["f_loss_date-evidence"]
+    assert f"Line 1: {UNITS[0]}" in loss_date
+    assert f"Line 3: {UNITS[2]}" in loss_date
+    assert loss_date.index("Line 1:") < loss_date.index("Line 3:")
+
+
+def test_every_claim_and_evidence_status_has_its_words() -> None:
+    """covers: AC-10, status as text: a status with no words would fail the page render."""
+    assert set(CLAIM_STATUS_TEXT) == set(ClaimStatus)
+    assert set(EVIDENCE_TEXT) == set(EvidenceStatus)
+    assert all(text.strip() for text in [*CLAIM_STATUS_TEXT.values(), *EVIDENCE_TEXT.values()])
+
+
 def test_page_for_a_posted_packet_shows_every_unit_in_order(intake: IntakeFactory) -> None:
     packet = dev_packet(0)
     app = intake(scripted_reply(packet_lines(packet)))
@@ -111,6 +162,10 @@ def test_saved_page_shows_the_record_read_only(
     assert not any(c.startswith("f_") for c in page.controls)
     assert "P-100" in html
     assert "<form" not in html
+    # covers: AC-4, the panel is the record the claims system holds.
+    [record] = records(db_session, claim_id)
+    assert f"<code>{record.payload_hash[:12]}</code>" in html
+    assert record.written_at.isoformat(timespec="seconds") in html
 
 
 def test_extracting_and_failed_claims_show_a_notice_and_no_form(
@@ -119,6 +174,7 @@ def test_extracting_and_failed_claims_show_a_notice_and_no_form(
     for status, text in [
         (ClaimStatus.EXTRACTING, "Extracting: the fields are not ready yet"),
         (ClaimStatus.FAILED, "Extraction failed: there are no fields to review"),
+        (ClaimStatus.REJECTED, "<strong>Status:</strong> Rejected"),
     ]:
         claim_id = make_pending_claim(db_session)
         _set_status(db_session, claim_id, status)
