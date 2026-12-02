@@ -17,6 +17,7 @@ from claim_intake.db.claims import CitationView
 from claim_intake.db.review import ReviewView
 from claim_intake.db.states import ClaimStatus, EvidenceStatus
 from claim_intake.fields import CHOICE_VALUES, FieldName
+from claim_intake.ui.forms import field_key
 
 UI_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = UI_DIR / "templates"
@@ -62,11 +63,6 @@ def field_label(name: FieldName) -> str:
     return name.value.replace("_", " ")
 
 
-def input_id(name: FieldName) -> str:
-    """A field's input id and form key; the error summary links to it."""
-    return f"f_{name.value}"
-
-
 @dataclass(frozen=True)
 class FieldRow:
     """One field as the page shows it, already in display form."""
@@ -79,14 +75,6 @@ class FieldRow:
     citations: list[CitationView]
     choices: tuple[str, ...] | None
     error: str | None
-
-
-@dataclass(frozen=True)
-class ErrorLink:
-    """One line of the error summary: the box to fix and a fixed message."""
-
-    target: str
-    text: str
 
 
 def shown_values(view: ReviewView, record: SavedRecord | None) -> Mapping[str, str | None]:
@@ -112,7 +100,7 @@ def field_rows(
     errors = errors or {}
     rows: list[FieldRow] = []
     for field in view.fields:
-        key = input_id(field.name)
+        key = field_key(field.name)
         stored = values.get(field.name.value) or ""
         rows.append(
             FieldRow(

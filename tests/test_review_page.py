@@ -19,7 +19,7 @@ from claim_intake.ui.pages import STATIC_DIR, TEMPLATES_DIR
 from conftest import IntakeFactory
 from intake_helpers import dev_packet, packet_body, packet_lines
 from page_parser import Page
-from review_helpers import FOUND, UNITS, make_pending_claim
+from review_helpers import FOUND, UNITS, make_pending_claim, page_form
 
 FIELD_IDS = [f"f_{name.value}" for name in FieldName]
 
@@ -98,7 +98,7 @@ def test_saved_page_shows_the_record_read_only(
     no_graph_client: TestClient, db_session: Session
 ) -> None:
     claim_id = make_pending_claim(db_session)
-    no_graph_client.post(f"/claims/{claim_id}/approve", data={"reviewer_name": "Dana"})
+    no_graph_client.post(f"/claims/{claim_id}/approve", data=page_form(no_graph_client, claim_id))
 
     html = no_graph_client.get(f"/claims/{claim_id}").text
     page = Page(html)

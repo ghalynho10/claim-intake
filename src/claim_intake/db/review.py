@@ -21,6 +21,7 @@ from claim_intake.db.states import (
     DecisionOutcome,
     LogAction,
     ReviewStatus,
+    ValueOrigin,
     WriteStatus,
 )
 from claim_intake.fields import FieldName
@@ -110,7 +111,24 @@ def approve_claim(
     corrected: list[FieldName] = []
     for name in FieldName:
         row = rows[name]
-        if row.review_status == ReviewStatus.PENDING:
+        new = submitted.get(name)
+        if new is not None and new != (row.value or ""):
+            # A correction: the value is the reviewer's; `proposed_value`
+            # keeps what the model said. The log row names the field only.
+            row.value = new or None
+            row.value_origin = ValueOrigin.HUMAN_ENTERED
+            row.review_status = ReviewStatus.CORRECTED
+            corrected.append(name)
+            session.add(
+                DecisionLog(
+                    claim_id=claim_id,
+                    claim_version=version,
+                    action=LogAction.FIELD_CORRECTED,
+                    field_name=name.value,
+                    reviewer_name=reviewer_name,
+                )
+            )
+        elif row.review_status == ReviewStatus.PENDING:
             row.review_status = ReviewStatus.APPROVED
 
     payload = build_payload({name: rows[name].value for name in FieldName})

@@ -23,14 +23,14 @@ from claim_intake.db.review import (
     approve_claim,
     read_review,
 )
-from claim_intake.db.states import ClaimStatus
+from claim_intake.db.states import ClaimStatus, EvidenceStatus
 from claim_intake.graph.flow import resume_after_approval
 from claim_intake.graph.save import save_approved
 from claim_intake.logging import claim_id_var, log_event
+from claim_intake.ui.forms import FormError, FormRejected, parse_review_form
 from claim_intake.ui.pages import (
     CLAIM_STATUS_TEXT,
     SAVE_NOT_FINISHED,
-    ErrorLink,
     field_rows,
     templates,
 )
@@ -73,7 +73,7 @@ def _page(
     *,
     record: SavedRecord | None = None,
     refill: Mapping[str, str] | None = None,
-    errors: Sequence[ErrorLink] = (),
+    errors: Sequence[FormError] = (),
     status_code: int = status.HTTP_200_OK,
 ) -> Response:
     by_target = {error.target: error.text for error in errors}
@@ -122,12 +122,21 @@ def approve(
             view = read_review(session, cid)
         if view.status != ClaimStatus.PENDING_REVIEW:
             raise NotPendingReview(cid)
-        reviewer = dict(items).get("reviewer_name", "").strip()
-        if not reviewer:
-            return _page(request, view, status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
+        found = {f.name for f in view.fields if f.evidence_status == EvidenceStatus.FOUND}
+        form = parse_review_form(items, found)
+        if isinstance(form, FormRejected):
+            # The page shows the reviewer's typed values again so no edit is
+            # lost; the messages and the summary name the boxes only.
+            return _page(
+                request,
+                view,
+                refill=form.refill,
+                errors=form.errors,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            )
 
         with sessions.begin() as session:
-            approval = approve_claim(session, cid, reviewer, {})
+            approval = approve_claim(session, cid, form.reviewer_name, form.values)
         log_event(logger, "review.approved", corrected=len(approval.corrected))
         resume_after_approval(graph, sessions, claims_system, cid)
     return RedirectResponse(f"/claims/{cid}", status_code=status.HTTP_303_SEE_OTHER)

@@ -4,6 +4,7 @@ intake functions, and readers for the rows an approval and a save touch."""
 import uuid
 from collections.abc import Mapping
 
+from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
@@ -20,6 +21,7 @@ from claim_intake.db.models import (
 )
 from claim_intake.db.states import DocumentKind
 from claim_intake.fields import FieldName
+from page_parser import Page
 
 UNITS = [
     "Policy number: P-100",
@@ -120,3 +122,16 @@ def delete_claim(session: Session, claim_id: uuid.UUID) -> None:
     session.execute(delete(EvidenceUnit).where(EvidenceUnit.document_id.in_(document_ids)))
     session.execute(delete(Document).where(Document.claim_id == claim_id))
     session.execute(delete(Claim).where(Claim.id == claim_id))
+
+
+def page_form(
+    client: TestClient, claim_id: uuid.UUID, reviewer: str = "Dana Reviewer"
+) -> dict[str, str]:
+    """The form exactly as the page would send it: every field's shown value and a name."""
+    response = client.get(f"/claims/{claim_id}")
+    assert response.status_code == 200
+    page = Page(response.text)
+    form = {key: c.value for key, c in page.controls.items() if key.startswith("f_")}
+    assert len(form) == len(FieldName)
+    form["reviewer_name"] = reviewer
+    return form

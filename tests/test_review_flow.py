@@ -13,7 +13,14 @@ from claim_intake.llm.fake import scripted_reply
 from claim_intake.payload import payload_hash
 from conftest import Intake, IntakeFactory, LogCollector
 from intake_helpers import dev_packet, packet_body, packet_lines
-from review_helpers import claim_row, decisions, log_rows, make_pending_claim, records
+from review_helpers import (
+    claim_row,
+    decisions,
+    log_rows,
+    make_pending_claim,
+    page_form,
+    records,
+)
 
 
 def _post_pkt_001(intake: IntakeFactory) -> tuple[uuid.UUID, Intake]:
@@ -24,13 +31,11 @@ def _post_pkt_001(intake: IntakeFactory) -> tuple[uuid.UUID, Intake]:
     return uuid.UUID(response.json()["id"]), app
 
 
-def _form(reviewer: str = "Dana Reviewer") -> dict[str, str]:
-    return {"reviewer_name": reviewer}
-
-
-def _approve(client: TestClient, claim_id: uuid.UUID, form: dict[str, str] | None = None) -> int:
+def _approve(client: TestClient, claim_id: uuid.UUID, reviewer: str = "Dana Reviewer") -> int:
     response = client.post(
-        f"/claims/{claim_id}/approve", data=form or _form(), follow_redirects=False
+        f"/claims/{claim_id}/approve",
+        data=page_form(client, claim_id, reviewer),
+        follow_redirects=False,
     )
     if response.status_code == 303:
         assert response.headers["location"] == f"/claims/{claim_id}"
@@ -76,7 +81,7 @@ def test_approve_resumes_the_paused_thread_and_saves(
 
 def test_logs_never_carry_the_reviewer_name(intake: IntakeFactory, app_log: LogCollector) -> None:
     claim_id, app = _post_pkt_001(intake)
-    _approve(app.client, claim_id, _form("Quentin Uniquename"))
+    _approve(app.client, claim_id, "Quentin Uniquename")
     for record in app_log.records:
         assert "Quentin Uniquename" not in record.getMessage()
         assert "Quentin Uniquename" not in str(getattr(record, "event_data", ""))
@@ -130,9 +135,10 @@ def test_a_second_approval_is_409_and_changes_nothing(
     intake: IntakeFactory, db_session: Session
 ) -> None:
     claim_id, app = _post_pkt_001(intake)
+    form = page_form(app.client, claim_id, "Eli")
     _approve(app.client, claim_id)
 
-    response = app.client.post(f"/claims/{claim_id}/approve", data=_form("Eli"))
+    response = app.client.post(f"/claims/{claim_id}/approve", data=form)
 
     assert response.status_code == 409
     assert f'href="/claims/{claim_id}"' in response.text
@@ -147,7 +153,11 @@ def test_an_unknown_or_malformed_id_is_404(
     no_graph_client: TestClient, path: str, claim_id: str
 ) -> None:
     url = f"/claims/{claim_id}{path}"
-    response = no_graph_client.get(url) if not path else no_graph_client.post(url, data=_form())
+    response = (
+        no_graph_client.get(url)
+        if not path
+        else no_graph_client.post(url, data={"reviewer_name": "Dana"})
+    )
     assert response.status_code == 404
     assert "There is no claim with this id." in response.text
 
