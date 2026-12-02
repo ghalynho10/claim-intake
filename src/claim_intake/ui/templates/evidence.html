@@ -1,0 +1,13 @@
+<div class="evidence" id="{{ row.input_id }}-evidence">
+  <p class="evidence-status">Evidence: {{ row.evidence }}</p>
+  {% if row.citations %}
+  <ul class="citations">
+    {% for cite in row.citations %}
+    <li>
+      <a href="#line-{{ cite.start_position + 1 }}">Line {{ cite.start_position + 1 }}{% if cite.end_position - cite.start_position > 1 %} to {{ cite.end_position }}{% endif %}</a>:
+      <q>{{ cite.text }}</q>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</div>

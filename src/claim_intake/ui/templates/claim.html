@@ -1,14 +1,106 @@
 {% extends "base.html" %}
-{% block title %}Claim {{ claim.id }}{% endblock %}
+{% block title %}{% if errors %}Error: {% endif %}Claim review{% endblock %}
 {% block main %}
 <h1>Claim review</h1>
-<p>Claim <code>{{ claim.id }}</code>, version {{ claim.version }}</p>
-<p class="claim-status">Status: {{ status_text }}</p>
-{% if claim.status == "pending_review" %}
-<form method="post" action="/claims/{{ claim.id }}/approve">
-  <label for="reviewer_name">Your name</label>
-  <input type="text" id="reviewer_name" name="reviewer_name" autocomplete="name">
-  <button type="submit">Approve</button>
-</form>
+<p class="claim-id">Claim <code>{{ claim.id }}</code>, version {{ claim.version }}</p>
+<p class="claim-status"><strong>Status:</strong> {{ status_text }}</p>
+
+{% if errors %}
+<div class="error-summary" role="alert" aria-labelledby="error-summary-title" tabindex="-1">
+  <h2 id="error-summary-title">There is a problem</h2>
+  <ul>
+    {% for error in errors %}
+    <li><a href="#{{ error.target }}">{{ error.text }}</a></li>
+    {% endfor %}
+  </ul>
+</div>
 {% endif %}
+
+{% if claim.status == "approved" %}
+<section class="notice notice-warning" aria-labelledby="save-title">
+  <h2 id="save-title">Save not finished</h2>
+  <p>{{ save_not_finished }}</p>
+  <form method="post" action="/claims/{{ claim.id }}/save">
+    <button type="submit">Retry the save</button>
+  </form>
+</section>
+{% elif claim.status == "saved" and record %}
+<section class="notice notice-done" aria-labelledby="record-title">
+  <h2 id="record-title">Saved record</h2>
+  <dl class="record">
+    <dt>Claim version</dt><dd>{{ record.claim_version }}</dd>
+    <dt>Written at</dt><dd>{{ record.written_at.isoformat(timespec="seconds") }}</dd>
+    <dt>Payload hash</dt><dd><code>{{ record.payload_hash[:12] }}</code></dd>
+  </dl>
+</section>
+{% endif %}
+
+<div class="layout">
+  <section class="document" aria-labelledby="document-title">
+    <h2 id="document-title">Document</h2>
+    {% if claim.lines %}
+    <ol class="lines">
+      {% for line in claim.lines %}
+      <li id="line-{{ loop.index }}">{{ line }}</li>
+      {% endfor %}
+    </ol>
+    {% else %}
+    <p>The document has no lines.</p>
+    {% endif %}
+  </section>
+
+  <section class="fields" aria-labelledby="fields-title">
+    <h2 id="fields-title">Fields</h2>
+    {% if not rows %}
+    <p>There are no fields to show for this claim.</p>
+    {% elif claim.status == "pending_review" %}
+    <form method="post" action="/claims/{{ claim.id }}/approve" novalidate>
+      {% for row in rows %}
+      {% set describe = row.input_id ~ "-evidence" ~ (" " ~ row.input_id ~ "-error" if row.error else "") %}
+      <div class="field{% if row.error %} field-error{% endif %}">
+        <label for="{{ row.input_id }}">{{ row.label }}</label>
+        {% if row.error %}
+        <p class="error-message" id="{{ row.input_id }}-error"><span class="error-prefix">Error:</span> {{ row.error }}</p>
+        {% endif %}
+        {% if row.choices %}
+        <select id="{{ row.input_id }}" name="{{ row.input_id }}" aria-describedby="{{ describe }}"{% if row.error %} aria-invalid="true"{% endif %}>
+          {% if not row.found %}
+          <option value=""{% if row.value == "" %} selected{% endif %}>(not given)</option>
+          {% endif %}
+          {% for choice in row.choices %}
+          <option value="{{ choice }}"{% if row.value == choice %} selected{% endif %}>{{ choice }}</option>
+          {% endfor %}
+        </select>
+        {% else %}
+        <input type="text" id="{{ row.input_id }}" name="{{ row.input_id }}" value="{{ row.value }}" aria-describedby="{{ describe }}"{% if row.error %} aria-invalid="true"{% endif %}>
+        {% endif %}
+        {% include "evidence.html" %}
+      </div>
+      {% endfor %}
+
+      <div class="field approve{% if reviewer_error %} field-error{% endif %}">
+        <label for="reviewer_name">Your name</label>
+        <p class="hint" id="reviewer_name-hint">Your name is recorded with the decision.</p>
+        {% if reviewer_error %}
+        <p class="error-message" id="reviewer_name-error"><span class="error-prefix">Error:</span> {{ reviewer_error }}</p>
+        {% endif %}
+        <input type="text" id="reviewer_name" name="reviewer_name" value="{{ reviewer_name }}" autocomplete="name" aria-describedby="reviewer_name-hint{% if reviewer_error %} reviewer_name-error{% endif %}"{% if reviewer_error %} aria-invalid="true"{% endif %}>
+        <button type="submit">Approve</button>
+      </div>
+    </form>
+    {% else %}
+    <dl class="values">
+      {% for row in rows %}
+      <div class="field">
+        <dt>{{ row.label }}</dt>
+        <dd>
+          {% if row.value %}{{ row.value }}{% else %}<span class="empty">(not given)</span>{% endif %}
+          {% include "evidence.html" %}
+        </dd>
+      </div>
+      {% endfor %}
+    </dl>
+    {% endif %}
+  </section>
+</div>
 {% endblock %}

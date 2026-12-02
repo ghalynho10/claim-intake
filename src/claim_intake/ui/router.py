@@ -7,7 +7,7 @@ result from the database. The checks on approve run in a fixed order: 404
 
 import logging
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Annotated, Any
 
@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import RedirectResponse, Response
 
 from claim_intake.api.deps import ClaimsSystemDep, GraphDep, SessionsDep
+from claim_intake.claims_system.client import SavedRecord
 from claim_intake.db.review import (
     NotPendingReview,
     ReviewClaimNotFound,
@@ -26,7 +27,13 @@ from claim_intake.db.states import ClaimStatus
 from claim_intake.graph.flow import resume_after_approval
 from claim_intake.graph.save import save_approved
 from claim_intake.logging import claim_id_var, log_event
-from claim_intake.ui.pages import CLAIM_STATUS_TEXT, templates
+from claim_intake.ui.pages import (
+    CLAIM_STATUS_TEXT,
+    SAVE_NOT_FINISHED,
+    ErrorLink,
+    field_rows,
+    templates,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -60,22 +67,43 @@ async def form_items(request: Request) -> list[tuple[str, str]]:
 FormItemsDep = Annotated[list[tuple[str, str]], Depends(form_items)]
 
 
-def _page(request: Request, view: ReviewView, *, status_code: int = 200, **extra: Any) -> Response:
+def _page(
+    request: Request,
+    view: ReviewView,
+    *,
+    record: SavedRecord | None = None,
+    refill: Mapping[str, str] | None = None,
+    errors: Sequence[ErrorLink] = (),
+    status_code: int = status.HTTP_200_OK,
+) -> Response:
+    by_target = {error.target: error.text for error in errors}
     context: dict[str, Any] = {
         "claim": view,
         "status_text": CLAIM_STATUS_TEXT[view.status],
+        "rows": field_rows(view, record, refill, by_target),
+        "record": record,
+        "errors": errors,
+        "reviewer_name": (refill or {}).get("reviewer_name", ""),
+        "reviewer_error": by_target.get("reviewer_name"),
+        "save_not_finished": SAVE_NOT_FINISHED,
     }
-    context.update(extra)
     return templates.TemplateResponse(request, "claim.html", context, status_code=status_code)
 
 
 @router.get("/{claim_id}")
-def get_claim(claim_id: str, request: Request, sessions: SessionsDep) -> Response:
+def get_claim(
+    claim_id: str, request: Request, sessions: SessionsDep, claims_system: ClaimsSystemDep
+) -> Response:
     """The claim page; what it shows depends on the claim's status."""
     cid = _parse_id(claim_id)
     with sessions() as session:
         view = read_review(session, cid)
-    return _page(request, view)
+        record = (
+            claims_system.read(session, cid, view.version)
+            if view.status == ClaimStatus.SAVED
+            else None
+        )
+    return _page(request, view, record=record)
 
 
 @router.post("/{claim_id}/approve")
