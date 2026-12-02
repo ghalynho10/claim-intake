@@ -6,7 +6,7 @@
 
 `anthropic_client.py` is the real Messages API adapter. `fake.py` makes reply shapes for tests without SDK objects or paid calls.
 
-`prompt.py` owns the prompt text, label, hash, and choice values. `parse.py` turns plain reply JSON into checked fields and citation drops.
+`prompt.py` owns the prompt text, label, and hash. The choice values (`CHOICE_VALUES`) live in `claim_intake/fields.py`, shared with the review form. `parse.py` turns plain reply JSON into checked fields and citation drops.
 
 ## Conventions
 

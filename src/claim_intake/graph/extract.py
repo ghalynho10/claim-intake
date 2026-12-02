@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from claim_intake.claims_system.client import ClaimsSystemClient
 from claim_intake.config import ExtractionSettings
 from claim_intake.db.claims import (
     ExtractionInput,
@@ -37,6 +38,7 @@ class GraphDeps:
     model_client: ModelClient
     sessions: sessionmaker[Session]
     settings: ExtractionSettings
+    claims_system: ClaimsSystemClient
 
 
 def to_results(parsed: ParsedReply) -> list[FieldResult]:

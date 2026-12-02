@@ -25,6 +25,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from claim_intake.api.app import create_app
+from claim_intake.claims_system.client import ClaimsSystemClient
 from claim_intake.config import (
     DEFAULT_MODEL,
     ExtractionSettings,
@@ -242,6 +243,32 @@ class LogCollector(logging.Handler):
 
 
 @pytest.fixture
+def app_log() -> Iterator[LogCollector]:
+    """Every `claim_intake` log record at INFO and above, for checks on what
+    the logs carry and never carry."""
+    handler = LogCollector()
+    logger = logging.getLogger("claim_intake")
+    level = logger.level
+    logger.setLevel(logging.INFO)
+    logger.addHandler(handler)
+    try:
+        yield handler
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(level)
+
+
+@pytest.fixture
+def no_graph_client(settings: Settings, sessions: sessionmaker[Session]) -> Iterator[TestClient]:
+    """The app with no API key and no model client, so it has no graph."""
+    app_settings = build_settings(settings.database_url, anthropic_api_key=None)
+    app = create_app(app_settings, sessions=sessions, run_startup_sweep=False)
+    with TestClient(app) as client:
+        assert app.state.graph is None
+        yield client
+
+
+@pytest.fixture
 def extract_log() -> Iterator[LogCollector]:
     handler = LogCollector()
     logger = logging.getLogger("claim_intake.graph.extract")
@@ -276,14 +303,23 @@ IntakeFactory = Callable[..., Intake]
 @pytest.fixture
 def intake(settings: Settings, sessions: sessionmaker[Session]) -> Iterator[IntakeFactory]:
     """`intake(reply, ...)` starts the app with a fake client that returns those
-    replies in order. Keyword arguments override settings."""
+    replies in order. `claims_system=` swaps the claims system client; other
+    keyword arguments override settings."""
     with ExitStack() as stack:
 
-        def make(*script: ModelReply | ModelCallError, **overrides: object) -> Intake:
+        def make(
+            *script: ModelReply | ModelCallError,
+            claims_system: ClaimsSystemClient | None = None,
+            **overrides: object,
+        ) -> Intake:
             fake = FakeModelClient(list(script))
             app_settings = build_settings(settings.database_url, **overrides)
             app = create_app(
-                app_settings, model_client=fake, sessions=sessions, run_startup_sweep=False
+                app_settings,
+                model_client=fake,
+                sessions=sessions,
+                claims_system=claims_system,
+                run_startup_sweep=False,
             )
             client = stack.enter_context(TestClient(app))
             return Intake(client, fake, app)

@@ -4,12 +4,11 @@ import json
 from functools import cache
 from pathlib import Path
 
-from claim_intake.fields import FieldName
+from claim_intake.fields import CHOICE_VALUES, FieldName
 from claim_intake.generator.models import Packet, document_text
 from claim_intake.generator.pipeline import build_packet
 from claim_intake.llm.client import JsonObject
 from claim_intake.llm.fake import Cite, ScriptedLine
-from claim_intake.llm.prompt import CHOICE_VALUES
 from claim_intake.units import split_units, unit_position
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"

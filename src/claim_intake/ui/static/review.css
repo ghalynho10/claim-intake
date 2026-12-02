@@ -1,0 +1,103 @@
+/* The review page: deliberately plain (spec 0005). Feature 7 redesigns it.
+   Colours meet WCAG AA contrast on white; every state is also written as text. */
+
+:root {
+  --text: #1b1b1b;
+  --muted: #4a4a4a;
+  --border: #8a8a8a;
+  --link: #1a4f9c;
+  --error: #a4001d;
+  --warning-bg: #fff4ce;
+  --done-bg: #e6f4ea;
+  /* The focus outline sits on the white page, so it needs 3:1 against white
+     (WCAG 1.4.11); tests/test_review_css.py pins the ratio. */
+  --focus: #0b0c0c;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 0 1rem 3rem;
+  background: #ffffff;
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.site { border-bottom: 1px solid var(--border); margin-bottom: 1rem; }
+.site-name { font-weight: 600; margin: 0.75rem 0; }
+
+main { max-width: 80rem; margin: 0 auto; }
+
+a { color: var(--link); }
+a:focus, button:focus, input:focus, select:focus, [tabindex="-1"]:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+
+.layout { display: grid; gap: 2rem; }
+@media (min-width: 60rem) {
+  .layout { grid-template-columns: 1fr 1fr; align-items: start; }
+}
+
+.lines { padding-left: 2.5rem; }
+.lines li { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0.15rem 0; }
+.lines li:target { background: var(--warning-bg); }
+
+.field { border-top: 1px solid var(--border); padding: 0.75rem 0; }
+.field label, .values dt { display: block; font-weight: 600; text-transform: capitalize; }
+.values dd { margin: 0.25rem 0 0; overflow-wrap: anywhere; }
+.empty, .hint { color: var(--muted); }
+.hint { margin: 0.25rem 0; }
+
+input[type="text"], select {
+  display: block;
+  width: 100%;
+  max-width: 32rem;
+  margin: 0.25rem 0;
+  padding: 0.4rem;
+  font: inherit;
+  color: var(--text);
+  border: 2px solid var(--text);
+  border-radius: 0;
+  background: #ffffff;
+}
+
+.evidence { color: var(--muted); font-size: 0.95rem; }
+.evidence-status { margin: 0.25rem 0; }
+.citations { margin: 0.25rem 0; padding-left: 1.25rem; }
+.citations q { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+
+button {
+  margin-top: 0.5rem;
+  padding: 0.5rem 1.25rem;
+  font: inherit;
+  font-weight: 600;
+  color: #ffffff;
+  background: #1d5e2f;
+  border: 2px solid #1d5e2f;
+  cursor: pointer;
+}
+
+.field-error { border-left: 4px solid var(--error); padding-left: 0.75rem; }
+.field-error input, .field-error select { border-color: var(--error); }
+.error-message { color: var(--error); font-weight: 600; margin: 0.25rem 0; }
+
+.error-summary {
+  border: 4px solid var(--error);
+  padding: 0.75rem 1rem;
+  margin: 1rem 0;
+}
+.error-summary h2 { margin-top: 0; }
+.error-summary a { color: var(--error); font-weight: 600; }
+
+.notice { padding: 0.75rem 1rem; margin: 1rem 0; border-left: 6px solid var(--text); }
+.notice h2 { margin-top: 0; }
+.notice-warning { background: var(--warning-bg); }
+.notice-done { background: var(--done-bg); }
+.record dt { font-weight: 600; }
+.record dd { margin: 0 0 0.5rem; }

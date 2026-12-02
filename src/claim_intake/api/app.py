@@ -3,8 +3,9 @@
 Run with `uvicorn claim_intake.api.app:create_app --factory`. Settings are built
 here, so a bad value stops the process before it serves anything. The lifespan
 first fails any claim stranded at `extracting`, then builds the intake graph
-once, with its checkpointer, model client and the one session factory that
-routes and graph nodes share.
+once, with its checkpointer, model client, claims system client and the one
+session factory that routes and graph nodes share. The review pages and their
+static files are mounted here too.
 """
 
 import logging
@@ -12,6 +13,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 from langgraph.checkpoint.postgres import PostgresSaver
 from psycopg import Connection
 from psycopg.rows import DictRow, dict_row
@@ -23,6 +25,7 @@ from claim_intake import __version__
 from claim_intake.api import claims, health
 from claim_intake.api.errors import register_error_handlers
 from claim_intake.api.middleware import RequestIdMiddleware
+from claim_intake.claims_system.client import ClaimsSystemClient, PostgresClaimsSystem
 from claim_intake.config import Settings, load_or_exit
 from claim_intake.db.claims import fail_extracting_claims
 from claim_intake.db.engine import make_engine
@@ -32,6 +35,9 @@ from claim_intake.graph.flow import build_graph
 from claim_intake.llm.anthropic_client import AnthropicModelClient
 from claim_intake.llm.client import ModelClient
 from claim_intake.logging import configure, log_event
+from claim_intake.ui import router as review
+from claim_intake.ui.errors import register_review_error_handlers
+from claim_intake.ui.pages import STATIC_DIR
 
 logger = logging.getLogger(__name__)
 
@@ -71,10 +77,12 @@ def create_app(
     *,
     model_client: ModelClient | None = None,
     sessions: sessionmaker[Session] | None = None,
+    claims_system: ClaimsSystemClient | None = None,
     run_startup_sweep: bool = True,
 ) -> FastAPI:
     """Build the app. Tests pass `run_startup_sweep=False`, so starting an app
-    never touches claims a test has set up."""
+    never touches claims a test has set up, and may pass a claims system client
+    that fails on purpose."""
     if settings is None:
         settings = load_or_exit(Settings)
     # The Uvicorn CLI cannot pass log_config=None, so this replaces Uvicorn's
@@ -84,6 +92,8 @@ def create_app(
     if sessions is None:
         sessions = sessionmaker(engine, expire_on_commit=False)
     pool = _checkpoint_pool(settings.database_url)
+    if claims_system is None:
+        claims_system = PostgresClaimsSystem()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -103,7 +113,12 @@ def create_app(
         if client is None and settings.anthropic_api_key is not None:
             client = AnthropicModelClient(settings)
         if client is not None:
-            deps = GraphDeps(model_client=client, sessions=sessions, settings=settings)
+            deps = GraphDeps(
+                model_client=client,
+                sessions=sessions,
+                settings=settings,
+                claims_system=claims_system,
+            )
             app.state.graph = build_graph(deps, PostgresSaver(pool))
         yield
         pool.close()
@@ -115,8 +130,12 @@ def create_app(
     app.state.engine = engine
     app.state.sessions = sessions
     app.state.graph = None
+    app.state.claims_system = claims_system
     app.add_middleware(RequestIdMiddleware)
     register_error_handlers(app)
+    register_review_error_handlers(app)
     app.include_router(health.router)
     app.include_router(claims.router)
+    app.include_router(review.router)
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app
