@@ -11,6 +11,7 @@ import logging
 import uuid
 from enum import StrEnum
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from claim_intake.claims_system.client import ClaimsSystemClient, ClaimsSystemError, NewRecord
@@ -59,15 +60,17 @@ def save_approved(
 ) -> SaveOutcome:
     """Save in one transaction and say how it ended.
 
-    A claims system error (an idempotency conflict included) rolls the
-    transaction back and returns `FAILED`: it never raises for a write error,
-    so the graph's `save` node never raises for one either. The log carries the
-    outcome and the error's class name, never its message.
+    A claims system error (an idempotency conflict included) or a database
+    error from the lock, the status read or `mark_saved` rolls the transaction
+    back and returns `FAILED`: it never raises for a write error, so the
+    graph's `save` node never raises for one either, and a stored approval
+    shows as a save to retry, not a bare 500. The log carries the outcome and
+    the error's class name, never its message.
     """
     try:
         with sessions.begin() as session:
             outcome = _save(session, client, claim_id)
-    except ClaimsSystemError as error:
+    except (ClaimsSystemError, SQLAlchemyError) as error:
         log_event(
             logger,
             "review.save_outcome",
