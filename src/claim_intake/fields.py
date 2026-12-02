@@ -31,3 +31,13 @@ class FieldName(StrEnum):
     INJURIES_WHO = "injuries_who"
     POLICE_REPORT_FILED = "police_report_filed"
     POLICE_REPORT_NUMBER = "police_report_number"
+
+
+# The three fields whose value is one word from a fixed list. The extraction
+# parser accepts nothing else for them (spec 0004, Value rules), and the review
+# form offers only these words (spec 0005), so both read this one table.
+CHOICE_VALUES: dict[FieldName, tuple[str, ...]] = {
+    FieldName.REPORTER_RELATIONSHIP: ("self", "spouse", "parent", "child", "agent"),
+    FieldName.INJURIES_REPORTED: ("yes", "no"),
+    FieldName.POLICE_REPORT_FILED: ("yes", "no"),
+}

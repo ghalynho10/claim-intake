@@ -10,6 +10,7 @@ from fastapi import Depends, Request
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from claim_intake.claims_system.client import ClaimsSystemClient
 from claim_intake.config import Settings
 from claim_intake.graph.flow import IntakeGraph
 
@@ -37,7 +38,14 @@ def get_graph(request: Request) -> IntakeGraph | None:
     return graph
 
 
+def get_claims_system(request: Request) -> ClaimsSystemClient:
+    """The one claims system client, shared with the graph's `save` node."""
+    client: ClaimsSystemClient = request.app.state.claims_system
+    return client
+
+
 EngineDep = Annotated[Engine, Depends(get_engine)]
 SessionsDep = Annotated[sessionmaker[Session], Depends(get_sessions)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 GraphDep = Annotated[IntakeGraph | None, Depends(get_graph)]
+ClaimsSystemDep = Annotated[ClaimsSystemClient, Depends(get_claims_system)]

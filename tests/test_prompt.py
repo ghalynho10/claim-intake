@@ -4,11 +4,10 @@ import re
 
 import pytest
 
-from claim_intake.fields import FieldName
+from claim_intake.fields import CHOICE_VALUES, FieldName
 from claim_intake.generator.formatters import PHRASES
 from claim_intake.generator.pipeline import DEV_COUNT
 from claim_intake.llm.prompt import (
-    CHOICE_VALUES,
     INSTRUCTION,
     PROMPT_HASH,
     PROMPT_LABEL,

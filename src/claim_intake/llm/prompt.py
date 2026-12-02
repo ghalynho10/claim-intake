@@ -12,14 +12,6 @@ from claim_intake.fields import FieldName
 
 PROMPT_LABEL = "intake-v1"
 
-# The three fields whose answer is one word from a fixed list. The parser accepts
-# nothing else for them (spec 0004, Value rules).
-CHOICE_VALUES: dict[FieldName, tuple[str, ...]] = {
-    FieldName.REPORTER_RELATIONSHIP: ("self", "spouse", "parent", "child", "agent"),
-    FieldName.INJURIES_REPORTED: ("yes", "no"),
-    FieldName.POLICE_REPORT_FILED: ("yes", "no"),
-}
-
 _MEANINGS: dict[FieldName, str] = {
     FieldName.POLICY_NUMBER: "the insurance policy number, one alphanumeric token",
     FieldName.REPORTER_NAME: "the full name of the person reporting the claim",

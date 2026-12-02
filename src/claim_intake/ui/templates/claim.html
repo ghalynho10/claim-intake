@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Claim {{ claim.id }}{% endblock %}
+{% block main %}
+<h1>Claim review</h1>
+<p>Claim <code>{{ claim.id }}</code>, version {{ claim.version }}</p>
+<p class="claim-status">Status: {{ status_text }}</p>
+{% if claim.status == "pending_review" %}
+<form method="post" action="/claims/{{ claim.id }}/approve">
+  <label for="reviewer_name">Your name</label>
+  <input type="text" id="reviewer_name" name="reviewer_name" autocomplete="name">
+  <button type="submit">Approve</button>
+</form>
+{% endif %}
+{% endblock %}

@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from claim_intake.claims_system.client import PostgresClaimsSystem
 from claim_intake.config import DEFAULT_MODEL, Settings
 from claim_intake.db.claims import create_claim, read_claim
 from claim_intake.db.models import ExtractedField, ExtractionRun
@@ -146,7 +147,12 @@ def test_an_attempt_row_survives_a_later_failure(
         raise RuntimeError("write failed")
 
     monkeypatch.setattr(extract, "save_fields", broken_save)
-    deps = GraphDeps(FakeModelClient([scripted_reply(packet_lines(packet))]), sessions, settings)
+    deps = GraphDeps(
+        FakeModelClient([scripted_reply(packet_lines(packet))]),
+        sessions,
+        settings,
+        PostgresClaimsSystem(),
+    )
     with pytest.raises(RuntimeError):
         run_extraction(deps, claim_id)
 

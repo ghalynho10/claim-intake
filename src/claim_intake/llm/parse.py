@@ -11,9 +11,8 @@ from dataclasses import dataclass, field
 from typing import TypeGuard
 
 from claim_intake.db.states import RunOutcome
-from claim_intake.fields import FieldName
+from claim_intake.fields import CHOICE_VALUES, FieldName
 from claim_intake.llm.client import JsonObject
-from claim_intake.llm.prompt import CHOICE_VALUES
 
 _FIELD_NAMES = {f.value: f for f in FieldName}
 _ABSENT = "absent"
