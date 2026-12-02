@@ -9,7 +9,9 @@
   --error: #a4001d;
   --warning-bg: #fff4ce;
   --done-bg: #e6f4ea;
-  --focus: #ffbf47;
+  /* The focus outline sits on the white page, so it needs 3:1 against white
+     (WCAG 1.4.11); tests/test_review_css.py pins the ratio. */
+  --focus: #0b0c0c;
 }
 
 * { box-sizing: border-box; }
