@@ -6,18 +6,25 @@ check against the real API is `test_live.py`, run only with `-m live`.
 """
 
 import json
+import secrets
 from collections.abc import Callable
 from typing import Any
 
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy.orm import Session, sessionmaker
 
 from claim_intake.api.app import create_app
 from claim_intake.config import DEFAULT_MODEL, ExtractionSettings, Settings
 from claim_intake.db.states import RunOutcome
-from claim_intake.llm.anthropic_client import AnthropicModelClient, request_messages
+from claim_intake.llm.anthropic_client import (
+    AnthropicModelClient,
+    build_request,
+    request_fingerprint,
+    request_messages,
+)
 from claim_intake.llm.client import ModelCallError
 from claim_intake.llm.parse import attempt_outcome, parse_reply
 from claim_intake.llm.prompt import INSTRUCTION, SYSTEM_PROMPT
@@ -83,6 +90,33 @@ def test_create_sends_the_settings_and_prompt_and_no_thinking_or_stream() -> Non
         "messages": request_messages(units),
         "output_config": {"effort": "high"},
     }
+    # Spec 0006, AC-5: the body sent is the one the scorer fingerprints.
+    assert body == build_request(units, settings)
+    assert request_fingerprint(body) == request_fingerprint(build_request(units, settings))
+
+
+def test_the_fingerprint_is_canonical_and_covers_the_whole_request() -> None:
+    units = ["A line.", "Another line."]
+    base = _settings()
+    fingerprint = request_fingerprint(build_request(units, base))
+
+    assert len(fingerprint) == 64
+    assert all(c in "0123456789abcdef" for c in fingerprint)
+    # Key order does not matter: the JSON is canonical.
+    body = build_request(units, base)
+    reordered = dict(reversed(list(body.items())))
+    assert request_fingerprint(reordered) == fingerprint  # type: ignore[arg-type]
+    # The key is not part of the request, so it never changes the fingerprint.
+    other_key = _settings(anthropic_api_key=SecretStr(secrets.token_hex(8)))
+    assert request_fingerprint(build_request(units, other_key)) == fingerprint
+    # Every part of the request does.
+    changed = [
+        build_request(units, _settings(extraction_model="claude-other")),
+        build_request(units, _settings(extraction_effort="high")),
+        build_request(units, _settings(extraction_max_tokens=3000)),
+        build_request(["A line.", "Another line!"], base),
+    ]
+    assert len({request_fingerprint(b) for b in changed} | {fingerprint}) == 5
 
 
 def test_a_reply_becomes_plain_data_that_parses_like_the_stored_spike() -> None:
