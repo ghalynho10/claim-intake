@@ -18,8 +18,19 @@ from claim_intake.llm.client import JsonObject
 from claim_intake.llm.fake import Cite, ScriptedLine, make_reply, reply_content
 from claim_intake.scoring import __main__ as command
 from claim_intake.scoring.files import FieldCounts, read_baseline, write_recording
-from claim_intake.scoring.report import RECORD_COMMAND, accuracy
-from claim_intake.scoring.score import SCORING_VERSION, score_packet, tally
+from claim_intake.scoring.match import Label
+from claim_intake.scoring.report import RECORD_COMMAND, accuracy, diff_text
+from claim_intake.scoring.score import (
+    SCORING_VERSION,
+    CountChange,
+    LabelChange,
+    compare,
+    make_baseline,
+    packet_units,
+    score_packet,
+    stale_fields,
+    tally,
+)
 from claim_intake.units import split_units
 from intake_helpers import packet_lines
 from scoring_helpers import (
@@ -181,6 +192,39 @@ def test_citation_integrity_lands_in_the_right_columns() -> None:
     assert at(F.VEHICLE_MAKE).found_with_valid_citation == 0
 
 
+def test_a_field_with_one_good_citation_is_found_and_still_counts_its_bad_one() -> None:
+    """covers: AC-3. A field is `absent_all_citations_dropped` only when every
+    citation dropped; one that survives makes it found, and the bad one still counts."""
+    [packet] = dev_packets(1)
+    lines = [
+        ScriptedLine(ln.name, ln.value, [*ln.cites, Cite(3, 4, "not this text")])
+        if ln.name == "loss_date"
+        else ln
+        for ln in packet_lines(packet)
+    ]
+    counts = tally([score_packet(packet, recording(packet, scoring_settings(), lines=lines))])
+
+    loss_date = counts.field_counts[F.LOSS_DATE]
+    assert (loss_date.correct, loss_date.found_with_valid_citation) == (1, 1)
+    assert loss_date.absent_all_citations_dropped == 0
+    assert loss_date.drops == {"text_mismatch": 1}
+
+
+def test_a_repeated_field_counts_its_drops_but_not_as_a_citation_failure() -> None:
+    """covers: AC-3. `repeated_field` is a value reason, not a citation reason."""
+    [packet] = dev_packets(1)
+    lines = packet_lines(packet)
+    date_line = next(ln for ln in lines if ln.name == "loss_date")
+    assert date_line.cites  # pkt-001 states its date, so the perfect answer cites it
+    counts = tally(
+        [score_packet(packet, recording(packet, scoring_settings(), lines=[*lines, date_line]))]
+    )
+
+    at = counts.field_counts[F.LOSS_DATE]
+    assert at.drops == {"repeated_field": 2 * len(date_line.cites)}
+    assert (at.missed, at.found_with_valid_citation, at.absent_all_citations_dropped) == (1, 0, 0)
+
+
 def test_the_report_shows_drops_by_reason_and_unattributed(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -281,6 +325,37 @@ def test_a_recording_of_other_packet_text_is_stale_by_document_or_request(
 
     assert _score([packet], tmp_path) == 1
     assert "pkt-001: stale, document or request differs" in capsys.readouterr().out
+
+
+def test_every_readable_difference_is_named_in_order() -> None:
+    """covers: AC-5. All four readable fields, `prompt_hash` included."""
+    [packet] = dev_packets(1)
+    old = recording(packet, scoring_settings()).model_copy(update={"prompt_hash": "0" * 64})
+    now = scoring_settings(
+        extraction_model="claude-other", extraction_effort="high", extraction_max_tokens=3000
+    )
+    assert stale_fields(old, now) == ("model", "effort", "max_tokens", "prompt_hash")
+
+
+def test_a_recording_from_an_older_prompt_is_stale_by_prompt_hash_alone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """covers: AC-5. Only the stale packet is listed; the current one is not."""
+    packets = dev_packets(2)
+    settings = scoring_settings()
+    write_perfect(tmp_path, packets, settings)
+    old = recording(packets[0], settings).model_copy(
+        update={"prompt_hash": "0" * 64, "request_fingerprint": "f" * 64}
+    )
+    write_recording(tmp_path, old)
+
+    assert _score(packets, tmp_path) == 1
+
+    out = capsys.readouterr().out
+    assert "recordings do not match the current code (1):" in out
+    assert "  pkt-001: stale, prompt_hash differs" in out
+    assert "pkt-002" not in out
+    assert "no baseline comparison was made" in out
 
 
 def test_missing_unknown_and_invalid_recordings_each_fail(
@@ -443,6 +518,77 @@ def test_a_new_scoring_version_fails_the_gate(
     assert f"scoring_version: {SCORING_VERSION} -> {SCORING_VERSION + 1}" in capsys.readouterr().out
 
 
+def test_a_count_edited_by_hand_in_the_baseline_fails_the_gate(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """covers: AC-6. Labels equal, one count differs: still exit 1."""
+    packets = dev_packets(2)
+    write_perfect(tmp_path, packets, scoring_settings())
+    _score(packets, tmp_path, update=True)
+    path = tmp_path / "baseline.json"
+    data = json.loads(path.read_text())
+    data["field_counts"]["loss_date"]["correct"] = 1
+    path.write_text(json.dumps(data))
+    capsys.readouterr()
+
+    assert _score(packets, tmp_path) == 1
+
+    out = capsys.readouterr().out
+    diff = out[out.index("baseline: differs") :].splitlines()
+    assert diff[1:3] == ["count changes:", "  loss_date.correct: 1 -> 2"]
+
+
+def test_a_packet_gone_from_the_run_shows_as_none_and_changes_the_packet_count() -> None:
+    """covers: AC-6. A packet the baseline holds but this run lacks is a change."""
+    settings = scoring_settings()
+    results = [score_packet(p, recording(p, settings)) for p in dev_packets(3)]
+
+    diff = compare(make_baseline(results[:2]), make_baseline(results))
+
+    assert diff.counts[0] == CountChange("packets", 3, 2)
+    assert CountChange("loss_date.correct", 3, 2) in diff.counts
+    assert LabelChange("pkt-003", None, "succeeded", None) in diff.labels
+    assert LabelChange("pkt-003", F.LOSS_DATE, "correct", None) in diff.labels
+    assert "  pkt-003 outcome: succeeded -> none" in diff_text(diff)
+
+
+def test_drop_counts_by_field_and_unattributed_are_compared_too() -> None:
+    """covers: AC-6. Every count in the baseline is gated, drops included."""
+    [packet] = dev_packets(1)
+    settings = scoring_settings()
+    before = make_baseline([score_packet(packet, recording(packet, settings))])
+    now = make_baseline(
+        [score_packet(packet, recording(packet, settings, raw=_integrity_reply(packet)))]
+    )
+
+    names = {c.name: (c.before, c.after) for c in compare(now, before).counts}
+
+    assert names["vehicle_make.drops.uncited_value"] == (0, 1)
+    assert names["driver_name.drops.text_mismatch"] == (0, 1)
+    assert names["unattributed_drops.ambiguous_block"] == (0, 1)
+
+
+def test_an_invalid_baseline_fails_naming_locations_never_values(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """covers: AC-4, AC-6. A broken baseline is an error, not an equal result."""
+    packets = dev_packets(1)
+    write_perfect(tmp_path, packets, scoring_settings())
+    _score(packets, tmp_path, update=True)
+    path = tmp_path / "baseline.json"
+    data = json.loads(path.read_text())
+    data["packet_results"]["pkt-001"]["fields"]["loss_date"] = "Tariq Whitfield"
+    path.write_text(json.dumps(data))
+    capsys.readouterr()
+
+    assert _score(packets, tmp_path) == 1
+
+    out = capsys.readouterr().out
+    assert "baseline.json cannot be read:\n  packet_results.pkt-001.fields.loss_date: " in out
+    assert "Tariq" not in out
+    assert "baseline: equal" not in out
+
+
 def test_a_missing_baseline_fails_after_the_report(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -483,6 +629,52 @@ def test_update_refuses_and_writes_nothing_when_a_recording_is_stale(
     assert _score(packets, tmp_path, update=True, extraction_effort="low") == 1
     assert (tmp_path / "baseline.json").read_bytes() == before
     assert "baseline.json not written" in capsys.readouterr().out
+
+
+def test_update_after_an_intended_change_makes_the_gate_pass_again(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """covers: AC-6, AC-7. Fail on the change, accept it with the flag, then equal."""
+    packets = dev_packets(2)
+    p1, _ = packets
+    settings = scoring_settings()
+    write_perfect(tmp_path, packets, settings)
+    _score(packets, tmp_path, update=True)
+    write_recording(
+        tmp_path, recording(p1, settings, lines=with_value(packet_lines(p1), "loss_date", None))
+    )
+
+    assert _score(packets, tmp_path) == 1
+    assert _score(packets, tmp_path, update=True) == 0
+    capsys.readouterr()
+    assert _score(packets, tmp_path) == 0
+
+    assert "baseline: equal" in capsys.readouterr().out
+    baseline = read_baseline(tmp_path)
+    assert baseline is not None
+    assert baseline.packet_results["pkt-001"].fields[F.LOSS_DATE] is Label.MISSED
+
+
+def test_update_with_an_unknown_key_status_writes_no_baseline(tmp_path: Path) -> None:
+    """covers: AC-7. The run stops before anything is written."""
+    [packet] = dev_packets(1)
+    write_perfect(tmp_path, [packet], scoring_settings())
+    expected = [
+        e.model_copy(update={"status": EvidenceStatus.CONFLICTING}) if e.field is F.LOSS_DATE else e
+        for e in packet.expected
+    ]
+    odd = packet.model_copy(update={"expected": expected})
+
+    assert _score([odd], tmp_path, update=True) == 1
+    assert not (tmp_path / "baseline.json").exists()
+
+
+def test_a_packet_with_more_than_one_document_is_refused() -> None:
+    """The scorer cuts units from one document, as every dev packet has today."""
+    [packet] = dev_packets(1)
+    two = packet.model_copy(update={"documents": [*packet.documents, *packet.documents]})
+    with pytest.raises(ValueError, match="pkt-001 has 2 documents, expected 1"):
+        packet_units(two)
 
 
 def test_update_without_any_baseline_writes_counts_from_the_same_labels(tmp_path: Path) -> None:

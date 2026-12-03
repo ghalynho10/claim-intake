@@ -11,6 +11,7 @@ from claim_intake.config import ExtractionSettings
 from claim_intake.db.states import RunOutcome
 from claim_intake.fields import CHOICE_VALUES
 from claim_intake.generator.models import Packet
+from claim_intake.llm.anthropic_client import AnthropicModelClient
 from claim_intake.llm.client import ModelCallError, ModelReply
 from claim_intake.llm.fake import FakeModelClient, make_reply, scripted_reply
 from claim_intake.scoring import __main__ as command
@@ -171,6 +172,25 @@ def test_force_records_every_packet_even_when_current(tmp_path: Path) -> None:
     assert {r.outcome for r in _recordings(tmp_path).values()} == {RunOutcome.SUCCEEDED}
 
 
+def test_packet_records_only_the_named_stale_packet_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """covers: AC-8. Every packet is missing here, but only the named one is
+    estimated and called, and a repeated id is called once."""
+    packets = dev_packets(3)
+    client = FakeModelClient([_good(packets[1])])
+    counter = Counter()
+
+    args = RecordArgs(ids=("pkt-002", "pkt-002"), yes=True)
+    assert _run(packets, tmp_path, client, args, counter=counter) == 0
+
+    assert (client.calls, counter.calls) == (1, 1)
+    assert sorted(_recordings(tmp_path)) == ["pkt-002"]
+    out = capsys.readouterr().out
+    assert "worst case for 1 packet(s)" in out
+    assert "selected: pkt-002\n" in out
+
+
 @pytest.mark.parametrize(
     ("args", "message"),
     [
@@ -223,7 +243,56 @@ def test_a_reply_that_stays_unparseable_is_recorded_as_failed(tmp_path: Path) ->
     assert (rec.outcome, rec.attempts, rec.raw_reply) == (RunOutcome.UNPARSEABLE, 2, None)
 
 
+def test_a_reply_cut_off_on_every_attempt_is_recorded_as_truncated(tmp_path: Path) -> None:
+    """covers: AC-8, AC-9. Retries follow `extraction_max_attempts`, then a failed recording."""
+    [packet] = dev_packets(1)
+    settings = scoring_settings(extraction_max_attempts=3)
+    client = FakeModelClient([_cut_off(packet)] * 3)
+
+    assert (
+        _run([packet], tmp_path, client, RecordArgs(every=True, yes=True), settings=settings) == 0
+    )
+
+    assert client.calls == 3
+    rec = _recordings(tmp_path)["pkt-001"]
+    assert (rec.outcome, rec.attempts, rec.max_attempts, rec.raw_reply) == (
+        RunOutcome.TRUNCATED,
+        3,
+        3,
+        None,
+    )
+    # Still current for the scorer, which then reports it as a failed packet.
+    assert check_recordings([packet], read_recordings(tmp_path), settings) == []
+
+
+def test_a_mixed_run_of_bad_replies_stops_at_the_first_success(tmp_path: Path) -> None:
+    """covers: AC-8. Cut off, then unparseable, then good: three attempts, one success."""
+    [packet] = dev_packets(1)
+    settings = scoring_settings(extraction_max_attempts=3)
+    good = _good(packet)
+    client = FakeModelClient([_cut_off(packet), _unreadable(), good])
+
+    assert (
+        _run([packet], tmp_path, client, RecordArgs(every=True, yes=True), settings=settings) == 0
+    )
+
+    rec = _recordings(tmp_path)["pkt-001"]
+    assert (rec.outcome, rec.attempts, rec.raw_reply) == (RunOutcome.SUCCEEDED, 3, good.raw)
+
+
 # --- AC-9: refusals and API errors -----------------------------------------------------
+
+
+def test_an_api_error_on_a_retry_writes_nothing_for_that_packet(tmp_path: Path) -> None:
+    """covers: AC-9. The cut off first attempt is not written either."""
+    [packet] = dev_packets(1)
+    client = FakeModelClient([_cut_off(packet), ModelCallError("APITimeoutError")])
+
+    assert _run([packet], tmp_path, client, RecordArgs(every=True, yes=True)) == 1
+
+    assert client.calls == 2
+    assert read_recordings(tmp_path) == {}
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_a_refusal_is_written_at_once_with_no_reply(tmp_path: Path) -> None:
@@ -315,3 +384,83 @@ def test_record_force_with_packet_exits_1_through_the_command(
     monkeypatch.chdir(tmp_path)
     assert command.main(["record", "--force", "--packet", "pkt-001", "--yes"]) == 1
     assert "does not go with --packet" in capsys.readouterr().out
+
+
+def test_the_record_command_passes_its_flags_all_20_packets_and_todays_date(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """covers: AC-8. `recorded_on` is the local date at run time, read once;
+    a fixed date stands in for the clock."""
+    _clear_env(monkeypatch)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", secrets.token_hex(8))
+    seen: dict[str, object] = {}
+
+    def fake_run_record(
+        packets: Sequence[Packet],
+        folder: Path,
+        settings: ExtractionSettings,
+        client: AnthropicModelClient,
+        count_tokens: object,
+        args: RecordArgs,
+        *,
+        today: date,
+    ) -> int:
+        seen.update(
+            ids=[p.packet_id for p in packets],
+            folder=folder,
+            client=client,
+            count_tokens=count_tokens,
+            args=args,
+            today=today,
+        )
+        return 0
+
+    class FixedDate(date):
+        @classmethod
+        def today(cls) -> "FixedDate":
+            return cls(2027, 1, 2)
+
+    monkeypatch.setattr(command, "run_record", fake_run_record)
+    monkeypatch.setattr(command, "date", FixedDate)
+
+    assert command.main(["record", "--packet", "pkt-003", "--packet", "pkt-007", "--yes"]) == 0
+
+    assert seen["ids"] == [f"pkt-{i:03d}" for i in range(1, 21)]
+    assert seen["folder"] == Path("tests/fixtures/recordings")
+    assert seen["args"] == RecordArgs(ids=("pkt-003", "pkt-007"), yes=True)
+    assert seen["today"] == date(2027, 1, 2)
+    client = seen["client"]
+    assert isinstance(client, AnthropicModelClient)
+    assert seen["count_tokens"] == client.count_input_tokens
+
+
+def test_update_baseline_does_not_go_with_record(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as caught:
+        command.main(["--update-baseline", "record", "--all"])
+    assert caught.value.code == 2
+    assert "--update-baseline does not go with record" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["record", "--force", "--packet", "pkt-001", "--yes"],
+        ["record", "--packet", "pkt-404", "--yes"],
+    ],
+)
+def test_the_record_command_never_prints_the_api_key(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+) -> None:
+    """covers: AC-4. Both refusals come after the client is built with the key."""
+    _clear_env(monkeypatch)
+    key = secrets.token_hex(8)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", key)
+    monkeypatch.chdir(tmp_path)
+
+    assert command.main(argv) == 1
+
+    captured = capsys.readouterr()
+    assert key not in captured.out + captured.err
