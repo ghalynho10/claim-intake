@@ -1,5 +1,6 @@
-"""Reading a claim for review, approving it, and the save step's guarded updates
-(spec 0005, The approve flow and State transitions).
+"""Reading a claim for review, approving or rejecting it, and the save step's
+guarded updates (spec 0005, The approve flow and State transitions; spec 0007,
+the reject).
 
 Each function works inside the session it is given; the caller owns the
 transaction, so an approval's status change, field changes, decision and log
@@ -9,6 +10,7 @@ rows commit together or not at all.
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
@@ -40,7 +42,7 @@ class ReviewClaimNotFound(Exception):
 
 
 class NotPendingReview(Exception):
-    """The claim is not waiting for review, or another approval won the race.
+    """The claim is not waiting for review, or another decision won the race.
     Carries the claim id only, so the 409 page can link back to the claim."""
 
     def __init__(self, claim_id: uuid.UUID) -> None:
@@ -66,18 +68,54 @@ class ApprovedDecision:
     write_status: WriteStatus
 
 
-def _log_approval(
-    session: Session, claim_id: uuid.UUID, version: int, decision_id: uuid.UUID, reviewer: str
+@dataclass(frozen=True)
+class Rejection:
+    decision_id: uuid.UUID
+
+
+def _log_decision(
+    session: Session,
+    claim_id: uuid.UUID,
+    version: int,
+    decision_id: uuid.UUID,
+    reviewer: str,
+    action: LogAction,
 ) -> None:
     session.add(
         DecisionLog(
             claim_id=claim_id,
             claim_version=version,
-            action=LogAction.CLAIM_APPROVED,
+            action=action,
             decision_id=decision_id,
             reviewer_name=reviewer,
         )
     )
+
+
+def _move_from_pending(session: Session, claim_id: uuid.UUID, to: ClaimStatus) -> int:
+    """The status guard: `UPDATE … WHERE status = 'pending_review'` blocks a
+    second decision on the row lock and then finds nothing, so it is the real
+    guard against two decisions. The version is read in the same statement."""
+    version = session.execute(
+        update(Claim)
+        .where(Claim.id == claim_id, Claim.status == ClaimStatus.PENDING_REVIEW)
+        .values(status=to)
+        .returning(Claim.version)
+    ).scalar_one_or_none()
+    if version is None:
+        raise NotPendingReview(claim_id)
+    return version
+
+
+def _flush_decision(session: Session, claim_id: uuid.UUID) -> None:
+    """A unique violation on the decision is also a lost race."""
+    try:
+        session.flush()
+    except IntegrityError as error:
+        diag = getattr(error.orig, "diag", None)
+        if diag is not None and diag.constraint_name == DECISION_UNIQUE:
+            raise NotPendingReview(claim_id) from None
+        raise
 
 
 def approve_claim(
@@ -86,21 +124,9 @@ def approve_claim(
     reviewer_name: str,
     submitted: Mapping[FieldName, str],
 ) -> Approval:
-    """The one approval transaction's work (AC-3).
-
-    The status guard comes first: `UPDATE … WHERE status = 'pending_review'`
-    blocks a second approval on the row lock and then finds nothing, so it is
-    the real guard against two approvals. The version is read in the same
-    statement. A unique violation on the decision is also a lost race.
-    """
-    version = session.execute(
-        update(Claim)
-        .where(Claim.id == claim_id, Claim.status == ClaimStatus.PENDING_REVIEW)
-        .values(status=ClaimStatus.APPROVED)
-        .returning(Claim.version)
-    ).scalar_one_or_none()
-    if version is None:
-        raise NotPendingReview(claim_id)
+    """The one approval transaction's work (spec 0005, AC-3). The status guard
+    comes first, then the field changes, the decision and its log row."""
+    version = _move_from_pending(session, claim_id, ClaimStatus.APPROVED)
 
     rows = {
         FieldName(row.field_name): row
@@ -142,16 +168,32 @@ def approve_claim(
         reviewer_name=reviewer_name,
     )
     session.add(decision)
-    try:
-        session.flush()
-    except IntegrityError as error:
-        diag = getattr(error.orig, "diag", None)
-        if diag is not None and diag.constraint_name == DECISION_UNIQUE:
-            raise NotPendingReview(claim_id) from None
-        raise
-    _log_approval(session, claim_id, version, decision.id, reviewer_name)
+    _flush_decision(session, claim_id)
+    _log_decision(session, claim_id, version, decision.id, reviewer_name, LogAction.CLAIM_APPROVED)
     session.flush()
     return Approval(decision.id, corrected)
+
+
+def reject_claim(session: Session, claim_id: uuid.UUID, reviewer_name: str) -> Rejection:
+    """The one reject transaction's work (spec 0007, AC-4), built like the
+    approval: the same status guard and race mapping, then a `rejected`
+    decision with no payload, hash or write status, and one `claim_rejected`
+    log row holding the name and no value. The field rows are not touched."""
+    version = _move_from_pending(session, claim_id, ClaimStatus.REJECTED)
+    decision = ClaimDecision(
+        claim_id=claim_id,
+        claim_version=version,
+        outcome=DecisionOutcome.REJECTED,
+        payload=None,
+        payload_hash=None,
+        write_status=None,
+        reviewer_name=reviewer_name,
+    )
+    session.add(decision)
+    _flush_decision(session, claim_id)
+    _log_decision(session, claim_id, version, decision.id, reviewer_name, LogAction.CLAIM_REJECTED)
+    session.flush()
+    return Rejection(decision.id)
 
 
 def _approved_decision(
@@ -189,8 +231,17 @@ def lock_decision(session: Session, claim_id: uuid.UUID) -> ApprovedDecision | N
 
 
 @dataclass(frozen=True)
+class DecisionFacts:
+    """Who decided the claim's current version, how and when, for any outcome."""
+
+    outcome: DecisionOutcome
+    reviewer_name: str
+    decided_at: datetime
+
+
+@dataclass(frozen=True)
 class ReviewView:
-    """Everything the review page shows, read in one session."""
+    """Everything the claim pages show, read in one session."""
 
     id: uuid.UUID
     status: ClaimStatus
@@ -198,17 +249,36 @@ class ReviewView:
     lines: list[str]
     fields: list[FieldView]
     decision: ApprovedDecision | None
+    decided: DecisionFacts | None
+
+
+def _decision_facts(session: Session, claim_id: uuid.UUID, version: int) -> DecisionFacts | None:
+    row = session.execute(
+        select(ClaimDecision.outcome, ClaimDecision.reviewer_name, ClaimDecision.decided_at).where(
+            ClaimDecision.claim_id == claim_id, ClaimDecision.claim_version == version
+        )
+    ).one_or_none()
+    return None if row is None else DecisionFacts(*row)
 
 
 def read_review(session: Session, claim_id: uuid.UUID) -> ReviewView:
     """The claim, its current document's lines in order, its fields with the
-    cited text (the `read_claim` logic), and its approved decision if any."""
+    cited text (the `read_claim` logic), its approved decision if any, and
+    who decided it, for any outcome."""
     if session.get(Claim, claim_id) is None:
         raise ReviewClaimNotFound()
     claim = read_claim(session, claim_id)
     source = load_extraction_input(session, claim_id)
     decision = _approved_decision(session, claim_id, claim.version, lock=False)
-    return ReviewView(claim.id, claim.status, claim.version, source.units, claim.fields, decision)
+    decided = _decision_facts(session, claim_id, claim.version)
+    return ReviewView(
+        claim.id, claim.status, claim.version, source.units, claim.fields, decision, decided
+    )
+
+
+def claim_exists(session: Session, claim_id: uuid.UUID) -> bool:
+    """For the `GET` of an action path, which answers 404 or a redirect."""
+    return session.get(Claim, claim_id) is not None
 
 
 def mark_saved(session: Session, decision_id: uuid.UUID, claim_id: uuid.UUID) -> None:

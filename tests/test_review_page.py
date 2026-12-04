@@ -1,35 +1,55 @@
-"""The review page (spec 0005, AC-1, AC-10): the document's lines, the 19 fields
-with value, evidence status and cited text, the status dependent views, and the
-vendored static files."""
+"""The claim pages (spec 0007, AC-2, AC-3, AC-5, AC-6, AC-7): the review screen's
+markup contract, a screen for every status, the htmx wiring, and the error and
+redirect answers. The repo has no browser tests, so behaviour a browser decides
+(Enter, focus, the swap) is pinned here through the markup it relies on and
+checked by hand in `/check verify`."""
 
 import hashlib
+import json
 import re
 import uuid
-from pathlib import Path
+from collections.abc import Iterator
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
+from claim_intake.api.app import create_app
+from claim_intake.claims_system.client import PostgresClaimsSystem
+from claim_intake.claims_system.fake import FailingClaimsSystem
+from claim_intake.config import Settings
 from claim_intake.db.claims import FieldResult, create_claim, save_fields
-from claim_intake.db.models import Claim, Document
+from claim_intake.db.models import Claim, Document, ExtractedField
 from claim_intake.db.states import ClaimStatus, DocumentKind, EvidenceStatus
 from claim_intake.fields import CHOICE_VALUES, FieldName
 from claim_intake.llm.fake import scripted_reply
-from claim_intake.ui.pages import CLAIM_STATUS_TEXT, EVIDENCE_TEXT, STATIC_DIR, TEMPLATES_DIR
-from conftest import IntakeFactory
+from claim_intake.ui.labels import FIELD_GROUPS, FIELD_LABELS
+from claim_intake.ui.pages import (
+    EVIDENCE_TEXT,
+    EXTRACTING_TITLE,
+    FAILED_TITLE,
+    NOT_FOUND_TEXT,
+    REJECT_WARNING,
+    SAVE_NOT_FINISHED,
+    SAVED_TEXT,
+    STATIC_DIR,
+    short_id,
+)
+from conftest import IntakeFactory, build_settings
 from intake_helpers import dev_packet, packet_body, packet_lines
 from page_parser import Page
-from review_helpers import FOUND, UNITS, make_pending_claim, page_form, records
+from review_helpers import FOUND, UNITS, claim_row, decisions, make_pending_claim, page_form
 
 FIELD_IDS = [f"f_{name.value}" for name in FieldName]
+ATTENTION = [name for name in FieldName if name not in FOUND]
 
 
-def _page(client: TestClient, claim_id: uuid.UUID) -> Page:
+def _get(client: TestClient, claim_id: uuid.UUID) -> tuple[str, Page]:
     response = client.get(f"/claims/{claim_id}")
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
-    return Page(response.text)
+    return response.text, Page(response.text)
 
 
 def _set_status(db_session: Session, claim_id: uuid.UUID, status: ClaimStatus) -> None:
@@ -37,34 +57,40 @@ def _set_status(db_session: Session, claim_id: uuid.UUID, status: ClaimStatus) -
     db_session.flush()
 
 
-def test_pending_page_shows_lines_fields_status_and_cited_text(
+def _review_buttons(page: Page) -> list[dict[str, str | None]]:
+    return [b.attrs for b in page.buttons]
+
+
+# --- The review screen (AC-3) ----------------------------------------------------
+
+
+def test_fields_in_groups_with_labels_values_and_evidence_words(
     no_graph_client: TestClient, db_session: Session
 ) -> None:
     claim_id = make_pending_claim(db_session)
-    page = _page(no_graph_client, claim_id)
+    html, page = _get(no_graph_client, claim_id)
 
     assert page.lines == UNITS
     assert [c for c in page.controls if c.startswith("f_")] == FIELD_IDS
+    for title, _ in FIELD_GROUPS:
+        assert f'<legend class="group-title">{title}</legend>' in html
     for name in FieldName:
         key = f"f_{name.value}"
-        control = page.controls[key]
+        assert page.label_for[key] == FIELD_LABELS[name]
         evidence = page.text_by_id[f"{key}-evidence"]
-        assert page.label_for[key] == name.value.replace("_", " ")
         if name in FOUND:
-            value, position = FOUND[name]
-            assert control.value == value
-            assert "Evidence: Found in the document" in evidence
-            assert f"Line {position + 1}: {UNITS[position]}" in evidence
+            assert page.controls[key].value == FOUND[name][0]
+            assert evidence == EVIDENCE_TEXT[EvidenceStatus.FOUND]
         else:
-            assert control.value == ""
-            assert evidence == "Evidence: Not in the document"
+            assert page.controls[key].value == ""
+            assert evidence == EVIDENCE_TEXT[EvidenceStatus.ABSENT]
 
 
 def test_choice_fields_are_selects_with_an_empty_option_only_when_absent(
     no_graph_client: TestClient, db_session: Session
 ) -> None:
     claim_id = make_pending_claim(db_session)
-    page = _page(no_graph_client, claim_id)
+    _, page = _get(no_graph_client, claim_id)
 
     for name, words in CHOICE_VALUES.items():
         control = page.controls[f"f_{name.value}"]
@@ -97,11 +123,9 @@ def _claim_with_spans(
     return claim_id
 
 
-def test_a_range_and_several_citations_each_show_their_lines(
+def test_chips_link_to_each_cited_line_and_lines_print_who_cites_them(
     no_graph_client: TestClient, db_session: Session
 ) -> None:
-    """covers: AC-1, the text of each cited line, for a two line range and for
-    one field cited twice."""
     claim_id = _claim_with_spans(
         db_session,
         {
@@ -109,84 +133,413 @@ def test_a_range_and_several_citations_each_show_their_lines(
             FieldName.LOSS_DATE: ("2026-01-02", [(0, 1), (2, 3)]),
         },
     )
-    response = no_graph_client.get(f"/claims/{claim_id}")
-    page = Page(response.text)
+    html, page = _get(no_graph_client, claim_id)
 
-    reporter = page.text_by_id["f_reporter_name-evidence"]
-    assert f"Line 2 to 3: {UNITS[1]} {UNITS[2]}" in reporter
-    assert 'href="#line-2"' in response.text
-    loss_date = page.text_by_id["f_loss_date-evidence"]
-    assert f"Line 1: {UNITS[0]}" in loss_date
-    assert f"Line 3: {UNITS[2]}" in loss_date
-    assert loss_date.index("Line 1:") < loss_date.index("Line 3:")
+    reporter = page.attrs_by_id["row-f_reporter_name"]
+    assert reporter["data-cites"] == "line-2 line-3"
+    assert reporter["data-note"] == "Reporter name cites lines 2 and 3"
+    assert page.attrs_by_id["row-f_loss_date"]["data-note"] == "Loss date cites lines 1 and 3"
+    assert page.attrs_by_id["row-f_policy_number"]["data-note"] == "Policy number cites no line"
+    chips = [(a.attrs.get("href"), a.text) for a in page.links if "chip" in a.classes()]
+    assert chips == [("#line-2", "2"), ("#line-3", "3"), ("#line-1", "1"), ("#line-3", "3")]
+    for link in page.links:
+        if (link.attrs.get("href") or "").startswith("#"):
+            assert link.attrs.get("hx-boost") == "false", link.attrs
+    assert page.text_by_id["line-1"].endswith("Cited by Loss date")
+    assert page.text_by_id["line-2"].endswith("Cited by Reporter name")
+    assert page.text_by_id["line-3"].endswith("Cited by Reporter name and Loss date")
+    assert "Cited by" not in page.text_by_id["line-4"]
+    # The phone citation opens in place with the cited text.
+    assert "<summary>Lines 2, 3</summary>" in html
+    assert UNITS[1] in html.split('id="row-f_reporter_name"')[1].split('class="row"')[0]
 
 
-def test_every_claim_and_evidence_status_has_its_words() -> None:
-    """covers: AC-10, status as text: a status with no words would fail the page render."""
-    assert set(CLAIM_STATUS_TEXT) == set(ClaimStatus)
-    assert set(EVIDENCE_TEXT) == set(EvidenceStatus)
-    assert all(text.strip() for text in [*CLAIM_STATUS_TEXT.values(), *EVIDENCE_TEXT.values()])
+def test_next_field_to_check_walks_the_attention_fields_in_contract_order(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
+    claim_id = make_pending_claim(db_session)
+    html, page = _get(no_graph_client, claim_id)
+
+    bar = next(a for a in page.links if "btn-link" in a.classes())
+    assert bar.attrs["href"] == f"#row-f_{ATTENTION[0].value}"
+    assert bar.text.startswith("Next field to check")
+    assert f"{len(ATTENTION)} fields need attention" in html
+    nexts = {link.attrs["href"] for link in page.links if "next-link" in link.classes()}
+    assert nexts == {f"#row-f_{n.value}" for n in ATTENTION[1:]}
+    last = html.split(f'id="row-f_{ATTENTION[-1].value}"')[1].split('class="row"')[0]
+    assert "next-link" not in last
+    for name in FOUND:
+        row = html.split(f'id="row-f_{name.value}"')[1].split('class="row"')[0]
+        assert "next-link" not in row
+
+
+def test_with_nothing_to_check_the_bar_says_so_and_has_no_link(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
+    claim_id = make_pending_claim(db_session)
+    db_session.execute(
+        update(ExtractedField)
+        .where(ExtractedField.claim_id == claim_id)
+        .values(evidence_status="found", proposed_value="x", value="x")
+    )
+    db_session.flush()
+    html, page = _get(no_graph_client, claim_id)
+    assert "No fields need attention" in html
+    assert not any("next-link" in a.classes() or "btn-link" in a.classes() for a in page.links)
+
+
+def test_the_bar_shows_id_status_name_box_reject_and_approve(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
+    claim_id = make_pending_claim(db_session)
+    html, page = _get(no_graph_client, claim_id)
+
+    assert f'Claim <span class="mono">{short_id(claim_id)}</span>' in html
+    assert '<span class="badge b-waiting">Waiting for review</span>' in html
+    assert page.label_for["reviewer_name"].startswith("Reviewer name")
+    assert '<summary class="btn btn-secondary">Reject this claim</summary>' in html
+    assert REJECT_WARNING == "Nothing will be saved. This cannot be undone here."
+    assert REJECT_WARNING in html
+    assert html.index('details class="reject"') < html.index('value="approve"')
+
+
+# --- The form's buttons (AC-5, AC-7) -----------------------------------------------
+
+
+def test_the_first_submit_button_is_a_disabled_hidden_guard(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
+    claim_id = make_pending_claim(db_session)
+    _, page = _get(no_graph_client, claim_id)
+
+    [form] = page.forms
+    assert form["action"] == f"/claims/{claim_id}/approve"
+    assert form["method"] == "post"
+    guard, reject, approve = _review_buttons(page)
+    assert guard.get("class") == "guard"
+    assert guard.get("type") == "submit"
+    assert "disabled" in guard and "hidden" in guard
+    assert guard.get("aria-hidden") == "true"
+    assert "name" not in guard and "formaction" not in guard
+    assert reject["formaction"] == f"/claims/{claim_id}/reject"
+    assert reject["value"] == "reject"
+    assert approve["value"] == "approve"
+    assert "formaction" not in approve
+    for button in (reject, approve):
+        assert button["type"] == "submit"
+        assert "action" in (button.get("class") or "").split()
+        assert "name" not in button
+    texts = [b.text for b in page.buttons]
+    assert texts[1:] == ["Reject claimRejecting…", "Approve all 19 valuesApproving…"]
+
+
+@pytest.mark.parametrize("htmx", [False, True])
+def test_a_posted_reject_reaches_the_reject_route_only(
+    no_graph_client: TestClient, db_session: Session, htmx: bool
+) -> None:
+    claim_id = make_pending_claim(db_session)
+    form = page_form(no_graph_client, claim_id)
+    headers = {"HX-Request": "true", "HX-Boosted": "true"} if htmx else {}
+
+    response = no_graph_client.post(
+        f"/claims/{claim_id}/reject", data=form, headers=headers, follow_redirects=False
+    )
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/claims/{claim_id}"
+    assert claim_row(db_session, claim_id).status is ClaimStatus.REJECTED
+    [decision] = decisions(db_session, claim_id)
+    assert decision.outcome.value == "rejected"
+
+
+@pytest.mark.parametrize("htmx", [False, True])
+def test_approve_answers_the_same_with_and_without_htmx(
+    no_graph_client: TestClient, db_session: Session, htmx: bool
+) -> None:
+    claim_id = make_pending_claim(db_session)
+    headers = {"HX-Request": "true", "HX-Boosted": "true"} if htmx else {}
+    refused = no_graph_client.post(
+        f"/claims/{claim_id}/approve", data={"reviewer_name": ""}, headers=headers
+    )
+    assert refused.status_code == 422
+    assert "htmx-config" in refused.text
+    done = no_graph_client.post(
+        f"/claims/{claim_id}/approve",
+        data=page_form(no_graph_client, claim_id),
+        headers=headers,
+        follow_redirects=False,
+    )
+    assert done.status_code == 303
+    assert done.headers["location"] == f"/claims/{claim_id}"
+
+
+# --- The htmx layer (AC-7) -----------------------------------------------------------
+
+
+def _htmx_config(page: Page) -> dict[str, object]:
+    [meta] = [m for m in page.metas if m.get("name") == "htmx-config"]
+    config: dict[str, object] = json.loads(meta["content"] or "")
+    return config
+
+
+def test_pages_boost_and_configure_htmx_without_inline_script(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
+    claim_id = make_pending_claim(db_session)
+    html, page = _get(no_graph_client, claim_id)
+
+    assert '<body hx-boost="true">' in html
+    config = _htmx_config(page)
+    assert config["historyCacheSize"] == 0
+    handling = config["responseHandling"]
+    assert isinstance(handling, list)
+    catch_all = [h for h in handling if h["code"] == "..."]
+    assert catch_all == [{"code": "...", "swap": True}]
+    assert [s.get("src") for s in page.scripts] == ["/static/htmx.min.js", "/static/review.js"]
+    assert all("defer" in s for s in page.scripts)
+    [form] = page.forms
+    assert form["hx-push-url"] == "false"
+    assert form["hx-disabled-elt"] == ".review-form button.action"
+
+
+def test_focus_goes_to_the_h1_or_to_the_error_summary(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
+    claim_id = make_pending_claim(db_session)
+    _, page = _get(no_graph_client, claim_id)
+    [focused] = [(tag, a) for tag, a in page.all_attrs if "autofocus" in a]
+    assert focused[0] == "h1" and focused[1]["tabindex"] == "-1"
+
+    refused = Page(
+        no_graph_client.post(f"/claims/{claim_id}/approve", data={"reviewer_name": ""}).text
+    )
+    [focused] = [(tag, a) for tag, a in refused.all_attrs if "autofocus" in a]
+    assert focused[1]["class"] == "summary" and focused[1]["tabindex"] == "-1"
+
+
+@pytest.fixture
+def server_error_client(
+    settings: Settings, sessions: sessionmaker[Session]
+) -> Iterator[TestClient]:
+    app_settings = build_settings(settings.database_url, anthropic_api_key=None)
+    app = create_app(app_settings, sessions=sessions, run_startup_sweep=False)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        yield client
+
+
+def test_every_error_page_has_fixed_text_the_htmx_meta_and_one_focus_target(
+    server_error_client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = server_error_client
+    claim_id = make_pending_claim(db_session)
+    not_found = client.get(f"/claims/{uuid.uuid4()}")
+    unknown_path = client.get("/claims/x/y/z")
+    wrong_method = client.delete(f"/claims/{claim_id}")
+    refused = client.post(f"/claims/{claim_id}/approve", data={"reviewer_name": ""})
+    _set_status(db_session, claim_id, ClaimStatus.SAVED)
+    conflict = client.post(f"/claims/{claim_id}/reject", data={"reviewer_name": "Dana"})
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("Ana Ruiz secret value")
+
+    monkeypatch.setattr("claim_intake.ui.router.read_review", broken)
+    crashed = client.get(f"/claims/{claim_id}")
+
+    expected = [
+        (not_found, 404),
+        (unknown_path, 404),
+        (wrong_method, 404),
+        (refused, 422),
+        (conflict, 409),
+        (crashed, 500),
+    ]
+    for response, code in expected:
+        assert response.status_code == code
+        page = Page(response.text)
+        assert "historyCacheSize" in json.dumps(_htmx_config(page))
+        assert len([a for _, a in page.all_attrs if "autofocus" in a]) == 1
+    assert NOT_FOUND_TEXT in unknown_path.text and NOT_FOUND_TEXT in wrong_method.text
+    assert "Ana Ruiz secret value" not in crashed.text
+    assert "Something went wrong" in crashed.text
+
+
+def test_paths_outside_the_pages_keep_the_framework_answer(no_graph_client: TestClient) -> None:
+    api = no_graph_client.get("/api/nope")
+    assert api.status_code == 404
+    assert api.json() == {"detail": "Not Found"}
+    assert no_graph_client.get("/static/nope.js").status_code == 404
+    assert "Claim not found" not in no_graph_client.get("/static/nope.js").text
+
+
+@pytest.mark.parametrize("action", ["approve", "reject", "save"])
+def test_a_get_of_an_action_path_goes_to_the_claim(
+    no_graph_client: TestClient, db_session: Session, action: str
+) -> None:
+    claim_id = make_pending_claim(db_session)
+    response = no_graph_client.get(f"/claims/{claim_id}/{action}", follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/claims/{claim_id}"
+    missing = no_graph_client.get(f"/claims/{uuid.uuid4()}/{action}", follow_redirects=False)
+    assert missing.status_code == 404
+    assert no_graph_client.get(f"/claims/nope/{action}").status_code == 404
+
+
+# --- A screen for every status (AC-2, AC-6) ----------------------------------------
+
+
+def test_extracting_shows_the_document_and_check_again(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
+    claim_id = make_pending_claim(db_session)
+    _set_status(db_session, claim_id, ClaimStatus.EXTRACTING)
+    html, page = _get(no_graph_client, claim_id)
+    assert EXTRACTING_TITLE in html
+    assert page.lines == UNITS
+    check = next(a for a in page.links if a.text == "Check again")
+    assert check.attrs["href"] == f"/claims/{claim_id}"
+    assert page.forms == []
+
+
+def test_failed_shows_the_document_and_a_notice(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
+    claim_id = create_claim(
+        db_session, kind=DocumentKind.EMAIL, text="Hi", source_ref=None, units=["Hi"]
+    )
+    _set_status(db_session, claim_id, ClaimStatus.FAILED)
+    html, page = _get(no_graph_client, claim_id)
+    assert FAILED_TITLE in html
+    assert page.lines == ["Hi"]
+    assert page.forms == []
+    assert not any(a.text == "Check again" for a in page.links)
+
+
+def test_approved_not_saved_shows_the_decision_payload_and_retry(
+    intake: IntakeFactory, db_session: Session
+) -> None:
+    app = intake(claims_system=FailingClaimsSystem(PostgresClaimsSystem(), failures=1))
+    claim_id = make_pending_claim(db_session)
+    form = page_form(app.client, claim_id, "Dana Reyes")
+    form["f_vehicle_year"] = "2019"
+    app.client.post(f"/claims/{claim_id}/approve", data=form)
+
+    html, page = _get(app.client, claim_id)
+    assert SAVE_NOT_FINISHED in html
+    assert "Approved by Dana Reyes" in html
+    assert re.search(r'<time datetime="[\d-]+T[\d:]+Z">\d+ \w{3} \d{4}, \d\d:\d\d UTC</time>', html)
+    [retry] = page.forms
+    assert retry["action"] == f"/claims/{claim_id}/save"
+    assert retry["hx-push-url"] == "false"
+    assert [b.text for b in page.buttons] == ["Retry the saveSaving…"]
+    assert html.count('class="saved-item"') == len(FieldName)
+    assert "Corrected by you" in html and "The model left it empty." in html
+
+
+def test_saved_shows_the_record_values_facts_and_corrections(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
+    claim_id = make_pending_claim(db_session)
+    form = page_form(no_graph_client, claim_id, "Dana Reyes")
+    form["f_reporter_name"] = "Ana R. Ruiz"
+    no_graph_client.post(f"/claims/{claim_id}/approve", data=form)
+    # A later edit of a field row never reaches the saved screen.
+    db_session.execute(
+        update(ExtractedField)
+        .where(ExtractedField.claim_id == claim_id, ExtractedField.field_name == "policy_number")
+        .values(value="Edited After Save")
+    )
+    db_session.flush()
+
+    html, page = _get(no_graph_client, claim_id)
+
+    assert SAVED_TEXT in html
+    assert "Approved by Dana Reyes" in html
+    assert "Claim version 1" in html
+    assert re.search(r'Payload hash <code class="mono">[0-9a-f]{12}</code>', html)
+    assert "Edited After Save" not in html
+    items = re.findall(r'<div class="saved-item">(.*?)</div>', html, flags=re.DOTALL)
+    assert len(items) == len(FieldName)
+    by_label = {re.search(r"<dt>(.*?)</dt>", i).group(1): i for i in items}  # type: ignore[union-attr]
+    reporter = by_label[FIELD_LABELS[FieldName.REPORTER_NAME]]
+    assert "Ana R. Ruiz" in reporter
+    assert "Corrected by you" in reporter
+    assert "The model read: Ana Ruiz" in reporter
+    assert "Corrected by you" not in by_label[FIELD_LABELS[FieldName.POLICY_NUMBER]]
+    assert "Left empty" in by_label[FIELD_LABELS[FieldName.VEHICLE_YEAR]]
+    assert page.forms == []
+
+
+def test_rejected_shows_who_and_when_and_that_nothing_was_sent(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
+    claim_id = make_pending_claim(db_session)
+    no_graph_client.post(f"/claims/{claim_id}/reject", data={"reviewer_name": "Eli Moss"})
+    html, page = _get(no_graph_client, claim_id)
+    assert "Claim rejected" in html
+    assert "Nothing was sent to the claims system." in html
+    assert "Rejected by Eli Moss" in html
+    assert re.search(r"<time datetime=", html)
+    assert page.forms == []
+    assert 'class="saved-item"' not in html
+
+
+# --- 422: the typed values and "Changed by you" (AC-6) --------------------------------
+
+
+def test_a_refused_form_marks_each_changed_field_with_the_model_value(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
+    claim_id = make_pending_claim(db_session)
+    form = page_form(no_graph_client, claim_id, "")
+    form["f_reporter_name"] = "Anna Ruiz"
+    form["f_policy_number"] = "  P-100  "  # only spaces differ: not a change
+    form["f_vehicle_make"] = "Kia"
+
+    page = Page(no_graph_client.post(f"/claims/{claim_id}/approve", data=form).text)
+
+    for key, changed, model in [
+        ("f_reporter_name", True, "The model read: Ana Ruiz"),
+        ("f_vehicle_make", True, "The model left it empty."),
+        ("f_policy_number", False, None),
+        ("f_loss_date", False, None),
+    ]:
+        marker = page.attrs_by_id[f"{key}-changed"]
+        described = (page.controls[key].attrs.get("aria-describedby") or "").split()
+        if changed:
+            assert "hidden" not in marker
+            assert f"{key}-changed" in described
+            assert model in page.text_by_id[f"{key}-changed"]
+        else:
+            assert "hidden" in marker
+            assert f"{key}-changed" not in described
+        assert described[-1] == f"{key}-evidence"
+    assert page.controls["f_reporter_name"].attrs["data-model"] == "Ana Ruiz"
+    assert page.controls["f_vehicle_make"].attrs["data-model"] == ""
+
+
+# --- A packet posted through intake, and the static files ------------------------------
 
 
 def test_page_for_a_posted_packet_shows_every_unit_in_order(intake: IntakeFactory) -> None:
     packet = dev_packet(0)
     app = intake(scripted_reply(packet_lines(packet)))
-    response = app.client.post("/api/claims", json=packet_body(packet))
-    body = response.json()
+    body = app.client.post("/api/claims", json=packet_body(packet)).json()
 
-    page = _page(app.client, uuid.UUID(body["id"]))
+    _, page = _get(app.client, uuid.UUID(body["id"]))
 
     units = [ln for ln in packet.documents[0].lines if ln.strip()]
     assert page.lines == [" ".join(u.split()) for u in units]
     for field in body["fields"]:
-        control = page.controls[f"f_{field['name']}"]
-        assert control.value == (field["value"] or "")
-        for cite in field["citations"]:
-            assert " ".join(cite["text"].split()) in page.text_by_id[f"f_{field['name']}-evidence"]
+        assert page.controls[f"f_{field['name']}"].value == (field["value"] or "")
 
 
-def test_saved_page_shows_the_record_read_only(
-    no_graph_client: TestClient, db_session: Session
-) -> None:
-    claim_id = make_pending_claim(db_session)
-    no_graph_client.post(f"/claims/{claim_id}/approve", data=page_form(no_graph_client, claim_id))
-
-    html = no_graph_client.get(f"/claims/{claim_id}").text
-    page = Page(html)
-
-    assert "Approved and saved to the claims system" in html
-    assert page.text_by_id["record-title"] == "Saved record"
-    assert "<dt>Claim version</dt><dd>1</dd>" in html
-    assert re.search(r"<dt>Written at</dt><dd>\d{4}-\d\d-\d\dT", html)
-    assert re.search(r"<dt>Payload hash</dt><dd><code>[0-9a-f]{12}</code></dd>", html)
-    assert not any(c.startswith("f_") for c in page.controls)
-    assert "P-100" in html
-    assert "<form" not in html
-    # covers: AC-4, the panel is the record the claims system holds.
-    [record] = records(db_session, claim_id)
-    assert f"<code>{record.payload_hash[:12]}</code>" in html
-    assert record.written_at.isoformat(timespec="seconds") in html
-
-
-def test_extracting_and_failed_claims_show_a_notice_and_no_form(
-    no_graph_client: TestClient, db_session: Session
-) -> None:
-    for status, text in [
-        (ClaimStatus.EXTRACTING, "Extracting: the fields are not ready yet"),
-        (ClaimStatus.FAILED, "Extraction failed: there are no fields to review"),
-        (ClaimStatus.REJECTED, "<strong>Status:</strong> Rejected"),
-    ]:
-        claim_id = make_pending_claim(db_session)
-        _set_status(db_session, claim_id, status)
-        html = no_graph_client.get(f"/claims/{claim_id}").text
-        assert text in html
-        assert "<form" not in html
-
-
-def test_static_css_is_served(no_graph_client: TestClient) -> None:
-    response = no_graph_client.get("/static/review.css")
+@pytest.mark.parametrize(
+    ("path", "kind"), [("review.css", "text/css"), ("review.js", "javascript")]
+)
+def test_static_files_are_served(no_graph_client: TestClient, path: str, kind: str) -> None:
+    response = no_graph_client.get(f"/static/{path}")
     assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/css")
+    assert kind in response.headers["content-type"]
 
 
 def test_vendored_htmx_matches_its_recorded_version_and_hash(
@@ -201,17 +554,3 @@ def test_vendored_htmx_matches_its_recorded_version_and_hash(
     assert served.status_code == 200
     assert hashlib.sha256(served.content).hexdigest() == recorded["sha256"]
     assert recorded["version"] == "2.0.11"
-
-
-def test_no_template_loads_htmx_or_marks_text_safe() -> None:
-    """HTMX stays unused until feature 7, and nothing bypasses autoescape."""
-    for template in Path(TEMPLATES_DIR).glob("*.html"):
-        source = template.read_text(encoding="utf-8")
-        assert "htmx" not in source
-        assert "|safe" not in source.replace(" ", "")
-        assert "autoescape false" not in source
-        assert "<script" not in source
-
-
-def test_a_missing_static_file_is_404(no_graph_client: TestClient) -> None:
-    assert no_graph_client.get("/static/nope.js").status_code == 404

@@ -5,12 +5,16 @@ import pytest
 from claim_intake.fields import FieldName
 from claim_intake.ui.forms import (
     NAME_MAX,
+    REVIEWER_LABEL,
     VALUE_MAX,
     FormRejected,
+    RejectForm,
     ReviewForm,
     field_key,
+    parse_reject_form,
     parse_review_form,
 )
+from claim_intake.ui.labels import FIELD_LABELS
 
 FOUND = {FieldName.POLICY_NUMBER, FieldName.REPORTER_RELATIONSHIP, FieldName.INJURIES_REPORTED}
 SECRET = "Zx9-distinctive-value"
@@ -83,7 +87,7 @@ def test_each_bad_input_names_its_box(
 ) -> None:
     result = _rejected(_items(**changes))
     assert [e.target for e in result.errors] == [target]
-    label = "Your name" if target == "reviewer_name" else target[2:].replace("_", " ")
+    label = REVIEWER_LABEL if target == "reviewer_name" else FIELD_LABELS[FieldName(target[2:])]
     assert result.errors[0].text.startswith(f"{label}: ")
 
 
@@ -130,4 +134,28 @@ def test_refill_keeps_what_was_typed_without_nul_and_unknown_keys() -> None:
     result = _rejected(items)
     assert result.refill["f_loss_date"] == "202601"
     assert result.refill["reviewer_name"] == " Dana "
+    assert "other" not in result.refill
+
+
+# --- The reject form (spec 0007, AC-4) ------------------------------------------
+
+
+def test_reject_needs_only_the_name_and_ignores_field_values() -> None:
+    result = parse_reject_form(_items(f_policy_number="", f_injuries_reported="Perhaps"))
+    assert isinstance(result, RejectForm)
+    assert result.reviewer_name == "Dana Reviewer"
+
+
+@pytest.mark.parametrize(
+    "name", ["", "   ", None, "a" * (NAME_MAX + 1), "Da\x00na", ["Dana", "Eli"]]
+)
+def test_reject_with_a_bad_name_names_only_the_name_box_and_refills(
+    name: str | list[str] | None,
+) -> None:
+    items = [*_items(reviewer_name=name, f_loss_date="2026\x0001"), ("other", "y")]
+    result = parse_reject_form(items)
+    assert isinstance(result, FormRejected)
+    assert [e.target for e in result.errors] == ["reviewer_name"]
+    assert result.errors[0].text.startswith(f"{REVIEWER_LABEL}: ")
+    assert result.refill["f_loss_date"] == "202601"
     assert "other" not in result.refill

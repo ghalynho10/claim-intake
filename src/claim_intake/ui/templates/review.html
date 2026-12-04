@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block main %}
+<form class="review-form" method="post" action="{{ page.approve_url }}" novalidate hx-push-url="false" hx-disabled-elt=".review-form button.action">
+  <button type="submit" class="guard" disabled hidden aria-hidden="true"></button>
+  <div class="bar">
+    <div class="bar-row">
+      <h1 class="claim-title" tabindex="-1"{% if page.focus_heading %} autofocus{% endif %}>Claim <span class="mono">{{ page.header.short_id }}</span></h1>
+      <span class="badge {{ page.header.status_class }}">{{ page.header.status_text }}</span>
+      <span class="muted">{{ page.attention_text }}</span>
+      <span class="spacer"></span>
+      {% if page.has_next %}
+      <a class="btn btn-link" href="{{ page.next_href }}" hx-boost="false">Next field to check<span class="sr-only">: {{ page.next_label }}</span><svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" focusable="false"><path d="M6 3l5 5-5 5"></path></svg></a>
+      {% endif %}
+    </div>
+    <div class="bar-row">
+      <div class="reviewer">
+        <label for="reviewer_name">Reviewer name <span class="muted">(required)</span></label>
+        <input id="reviewer_name" name="reviewer_name" class="input input-reviewer" type="text" autocomplete="name" value="{{ page.reviewer_value }}" aria-describedby="{{ page.reviewer_describedby }}"{% if page.reviewer_invalid %} aria-invalid="true"{% endif %}>
+        {% if page.reviewer_invalid %}
+        <p class="error-text" id="reviewer_name-error"><span class="sr-only">Error: </span>{{ page.reviewer_error }}</p>
+        {% endif %}
+      </div>
+      <span class="muted" id="approve-hint">{{ page.approve_hint }}</span>
+      <span class="spacer"></span>
+      <details class="reject"{% if page.reject_open %} open{% endif %}>
+        <summary class="btn btn-secondary">Reject this claim</summary>
+        <div class="reject-panel">
+          <p>{{ page.reject_warning }}</p>
+          <button type="submit" class="btn btn-danger action" value="reject" formaction="{{ page.reject_url }}"><span class="idle">Reject claim</span><span class="busy">Rejecting…</span></button>
+        </div>
+      </details>
+      <button type="submit" class="btn btn-primary action" value="approve"><span class="idle">Approve all 19 values</span><span class="busy">Approving…</span></button>
+    </div>
+  </div>
+
+  <div class="layout">
+    {% if page.has_errors %}
+    <div class="summary" role="alert" aria-labelledby="error-summary-title" tabindex="-1" autofocus>
+      <h2 class="summary-title" id="error-summary-title">There is a problem</h2>
+      <ul class="summary-list">
+        {% for error in page.errors %}
+        <li><a href="#{{ error.target }}" hx-boost="false">{{ error.text }}</a></li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+    {% include "email_pane.html" %}
+    <div class="ledger">
+      <div class="ledger-head" aria-hidden="true"><span>Field</span><span>Value</span><span>Evidence</span><span>Lines</span></div>
+      {% for group in page.groups %}
+      <fieldset class="group">
+        <legend class="group-title">{{ group.title }}</legend>
+        {% for row in group.rows %}
+        {% include "field_row.html" %}
+        {% endfor %}
+      </fieldset>
+      {% endfor %}
+    </div>
+  </div>
+</form>
+{% endblock %}

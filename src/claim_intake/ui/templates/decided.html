@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block main %}
+{% include "claim_bar.html" %}
+<div class="body">
+  <div class="notice {{ page.notice_class }}" role="{{ page.notice_role }}">
+    <h2 class="notice-title">{{ page.notice_title }}</h2>
+    <p>{{ page.notice_text }}</p>
+    <p class="facts">
+      {% if page.has_decided_by %}
+      <span>{{ page.decided_by }}</span>
+      {% endif %}
+      {% if page.has_time %}
+      <span><time datetime="{{ page.decided_time.iso }}">{{ page.decided_time.text }}</time></span>
+      {% endif %}
+      {% if page.has_version %}
+      <span>Claim version {{ page.version }}</span>
+      {% endif %}
+      {% if page.has_hash %}
+      <span>Payload hash <code class="mono">{{ page.hash_prefix }}</code></span>
+      {% endif %}
+    </p>
+    {% if page.can_retry %}
+    <form class="retry-form" method="post" action="{{ page.retry_url }}" hx-push-url="false" hx-disabled-elt="find button.action">
+      <button type="submit" class="btn btn-primary action"><span class="idle">Retry the save</span><span class="busy">Saving…</span></button>
+    </form>
+    {% endif %}
+  </div>
+  {% if page.has_values %}
+  <section class="section" aria-labelledby="values-title">
+    <h2 class="section-title" id="values-title">{{ page.values_title }}</h2>
+    <dl class="saved">
+      {% for item in page.values %}
+      <div class="saved-item">
+        <dt>{{ item.label }}</dt>
+        <dd>{% if item.empty %}<span class="empty-value">{{ item.value }}</span>{% else %}{{ item.value }}{% endif %}</dd>
+        {% if item.corrected %}
+        <dd class="changed-note"><span class="changed">Corrected by you</span> <span class="model-read">{{ item.model_text }}</span></dd>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </dl>
+  </section>
+  {% endif %}
+  <p><a href="/claims">Back to the claims queue</a></p>
+</div>
+{% endblock %}

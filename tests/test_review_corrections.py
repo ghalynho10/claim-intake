@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from claim_intake.db.states import ClaimStatus, LogAction, ReviewStatus, ValueOrigin
 from claim_intake.fields import FieldName
+from claim_intake.ui.pages import short_id
 from conftest import LogCollector
 from page_parser import Page
 from review_helpers import (
@@ -164,8 +165,9 @@ def test_a_refused_form_shows_the_typed_values_again(
     assert response.status_code == 422
     page = Page(response.text)
     assert page.controls["f_loss_location"].value == "12 Elm Street, Springfield, IL"
-    assert page.summary_links == [("#reviewer_name", "Your name: enter your name")]
-    assert response.text.count("<title>Error: Claim review</title>") == 1
+    assert page.summary_links == [("#reviewer_name", "Reviewer name: enter your name")]
+    title = f"<title>Error: Claim {short_id(claim_id)} | Claim intake</title>"
+    assert response.text.count(title) == 1
 
 
 def test_a_closed_claim_is_409_before_the_form_is_checked(

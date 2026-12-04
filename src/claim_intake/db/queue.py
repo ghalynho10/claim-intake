@@ -1,0 +1,98 @@
+"""The claims queue, read from `claim.status` only (spec 0007, AC-1).
+
+A LangGraph thread is never counted as work: a thread left paused for any
+reason does not show here, only a claim's status does. Three queries, so the
+page can say "Showing the latest 25 of N" without loading every closed claim.
+"""
+
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+
+from sqlalchemy import Select, case, func, select
+from sqlalchemy.orm import Session
+
+from claim_intake.db.models import Claim, ExtractedField
+from claim_intake.db.states import ClaimStatus, EvidenceStatus
+from claim_intake.fields import FieldName
+
+# Every evidence status a reviewer should look at. Defined once: the queue's
+# count uses it in SQL and the review bar imports it, so feature 9 changes
+# this one place. `evidence_status` is not nullable, so no NULL case exists.
+NEEDS_ATTENTION: frozenset[EvidenceStatus] = frozenset(
+    status for status in EvidenceStatus if status is not EvidenceStatus.FOUND
+)
+
+# Work first: reviews, then saves to retry, then claims still extracting.
+NEEDS_ACTION: tuple[ClaimStatus, ...] = (
+    ClaimStatus.PENDING_REVIEW,
+    ClaimStatus.APPROVED,
+    ClaimStatus.EXTRACTING,
+)
+CLOSED: tuple[ClaimStatus, ...] = (ClaimStatus.SAVED, ClaimStatus.REJECTED, ClaimStatus.FAILED)
+CLOSED_LIMIT = 25
+
+
+@dataclass(frozen=True)
+class QueueRow:
+    """One claim as the queue lists it. `attention` counts fields whose
+    evidence needs a look; it is 0 for a claim with no fields."""
+
+    id: uuid.UUID
+    status: ClaimStatus
+    created_at: datetime
+    reporter_name: str | None
+    attention: int
+
+
+@dataclass(frozen=True)
+class Queue:
+    needs_action: list[QueueRow]
+    closed: list[QueueRow]
+    closed_total: int
+
+
+def _rows_query() -> Select[uuid.UUID, ClaimStatus, datetime, str | None, int]:
+    reporter = (
+        select(ExtractedField.value)
+        .where(
+            ExtractedField.claim_id == Claim.id,
+            ExtractedField.field_name == FieldName.REPORTER_NAME.value,
+        )
+        .scalar_subquery()
+    )
+    attention = (
+        select(func.count())
+        .select_from(ExtractedField)
+        .where(
+            ExtractedField.claim_id == Claim.id,
+            ExtractedField.evidence_status.in_(sorted(NEEDS_ATTENTION)),
+        )
+        .scalar_subquery()
+    )
+    return select(Claim.id, Claim.status, Claim.created_at, reporter, attention)
+
+
+def read_queue(session: Session) -> Queue:
+    """Needs action: by status rank, then oldest first. Closed: newest change
+    first (`updated_at`), at most `CLOSED_LIMIT`, with the full count."""
+    rank = case({status: i for i, status in enumerate(NEEDS_ACTION)}, value=Claim.status)
+    needs_action = session.execute(
+        _rows_query()
+        .where(Claim.status.in_(NEEDS_ACTION))
+        .order_by(rank, Claim.created_at, Claim.id)
+    ).all()
+    closed = session.execute(
+        _rows_query()
+        .where(Claim.status.in_(CLOSED))
+        .order_by(Claim.updated_at.desc(), Claim.id.desc())
+        .limit(CLOSED_LIMIT)
+    ).all()
+    closed_total = session.execute(
+        select(func.count()).select_from(Claim).where(Claim.status.in_(CLOSED))
+    ).scalar_one()
+    return Queue(
+        needs_action=[QueueRow(*row) for row in needs_action],
+        closed=[QueueRow(*row) for row in closed],
+        closed_total=closed_total,
+    )

@@ -1,6 +1,7 @@
 """The review pages' WCAG AA basics that code can check, and hostile text
-(spec 0005, AC-10). Keyboard use and contrast are checked by hand in
-`/check verify`."""
+(spec 0007, AC-9). Contrast lives in `test_review_css.py`. Keyboard only use,
+a screen reader pass, reduced motion and the 360 and 1280 px widths are
+checked by hand in `/check verify`."""
 
 import uuid
 
@@ -26,25 +27,40 @@ def _assert_basics(html: str) -> Page:
     page = Page(html)
     assert page.lang == "en"
     assert page.mains == 1
-    assert page.scripts == 0
+    assert page.attrs_by_id["main"] is not None
+    # Scripts are external files only; nothing inline.
+    assert all(script.get("src") for script in page.scripts)
+    # The skip link is the first link and points at main.
+    first = page.links[0]
+    assert first.attrs.get("href") == "#main"
+    assert first.text == "Skip to main content"
     for control_id, control in page.controls.items():
         assert page.label_for.get(control_id), f"{control_id} has no label"
         assert control.attrs.get("name") == control_id
+    # Every scrolling region can take focus and has a name.
+    for _tag, attrs in page.all_attrs:
+        if "table-box" in (attrs.get("class") or "").split() or (
+            "email" in (attrs.get("class") or "").split()
+        ):
+            assert attrs.get("tabindex") == "0", attrs
+            assert attrs.get("role") == "region"
+            assert attrs.get("aria-labelledby") in page.text_by_id
     return page
 
 
 def _pages(client: TestClient, claim_id: uuid.UUID) -> list[str]:
-    """Every view of one claim: waiting, refused form, then saved."""
+    """Every view of one claim, plus the queue and the message pages."""
+    queue = client.get("/claims").text
     pending = client.get(f"/claims/{claim_id}").text
     refused = client.post(f"/claims/{claim_id}/approve", data={"reviewer_name": ""}).text
     client.post(f"/claims/{claim_id}/approve", data=page_form(client, claim_id))
     saved = client.get(f"/claims/{claim_id}").text
     conflict = client.post(f"/claims/{claim_id}/approve", data={"reviewer_name": "x"}).text
     missing = client.get(f"/claims/{uuid.uuid4()}").text
-    return [pending, refused, saved, conflict, missing]
+    return [queue, pending, refused, saved, conflict, missing]
 
 
-def test_every_view_has_lang_one_main_and_labelled_controls(
+def test_every_view_has_lang_one_main_a_skip_link_and_labelled_controls(
     no_graph_client: TestClient, db_session: Session
 ) -> None:
     claim_id = make_pending_claim(db_session)
@@ -52,19 +68,18 @@ def test_every_view_has_lang_one_main_and_labelled_controls(
         _assert_basics(html)
 
 
-def test_approved_and_closed_views_meet_the_same_basics(
-    intake: IntakeFactory, db_session: Session
-) -> None:
+def test_the_other_screens_meet_the_same_basics(intake: IntakeFactory, db_session: Session) -> None:
     app = intake(claims_system=FailingClaimsSystem(PostgresClaimsSystem(), failures=1))
     claim_id = make_pending_claim(db_session)
     app.client.post(f"/claims/{claim_id}/approve", data=page_form(app.client, claim_id))
     approved = _assert_basics(app.client.get(f"/claims/{claim_id}").text)
-    assert "Status: Approved, save not finished" in approved.text_by_id.get("main", "")
+    assert "Approved, save not finished" in approved.text_by_id["main"]
 
-    failed_id = make_pending_claim(db_session)
-    db_session.execute(update(Claim).where(Claim.id == failed_id).values(status=ClaimStatus.FAILED))
-    db_session.flush()
-    _assert_basics(app.client.get(f"/claims/{failed_id}").text)
+    for status in (ClaimStatus.FAILED, ClaimStatus.EXTRACTING, ClaimStatus.REJECTED):
+        other = make_pending_claim(db_session)
+        db_session.execute(update(Claim).where(Claim.id == other).values(status=status))
+        db_session.flush()
+        _assert_basics(app.client.get(f"/claims/{other}").text)
 
 
 def test_the_error_summary_links_to_each_failing_box(
@@ -83,20 +98,31 @@ def test_the_error_summary_links_to_each_failing_box(
     for target in targets:
         assert target in page.controls
         assert page.text_by_id[f"{target}-error"].startswith("Error: ")
+        assert page.controls[target].attrs.get("aria-invalid") == "true"
         described = page.controls[target].attrs.get("aria-describedby") or ""
         assert f"{target}-error" in described.split()
     assert page.text_by_id["error-summary-title"] == "There is a problem"
+    summary = page.attrs_by_id["error-summary-title"]
+    assert summary is not None
 
 
-def test_status_is_written_as_text(no_graph_client: TestClient, db_session: Session) -> None:
+def test_status_is_written_as_text_and_the_pane_note_is_polite(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
     claim_id = make_pending_claim(db_session)
     page = _assert_basics(no_graph_client.get(f"/claims/{claim_id}").text)
-    main = page.text_by_id["main"]
-    assert "Status: Waiting for review" in main
+    assert "Waiting for review" in page.text_by_id["main"]
     for name in FieldName:
         evidence = page.text_by_id[f"f_{name.value}-evidence"]
         expected = "Found in the document" if name in FOUND else "Not in the document"
-        assert expected in evidence
+        assert evidence == expected
+    note = page.attrs_by_id["pane-note"]
+    assert note.get("aria-live") == "polite"
+    # Chips name the line they show, so a link read alone still makes sense.
+    chips = [a for a in page.links if "chip" in a.classes()]
+    assert chips
+    for chip in chips:
+        assert chip.attrs.get("aria-label") == f"Show line {chip.text} in the email"
 
 
 @pytest.mark.parametrize("graph", [False, True])
@@ -130,3 +156,5 @@ def test_hostile_text_in_a_document_and_a_value_is_escaped(
     _assert_basics(saved)
     assert "<img" not in saved
     assert "&lt;img src=x onerror=alert(1)&gt;" in saved
+    queue = client.get("/claims").text
+    assert "<script>alert" not in queue

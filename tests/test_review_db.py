@@ -120,19 +120,24 @@ def test_a_failed_log_insert_rolls_the_whole_approval_back(
     claim_id = make_pending_claim(db_session)
 
     def broken_log(
-        session: Session, claim_id: uuid.UUID, version: int, decision_id: uuid.UUID, reviewer: str
+        session: Session,
+        claim_id: uuid.UUID,
+        version: int,
+        decision_id: uuid.UUID,
+        reviewer: str,
+        action: LogAction,
     ) -> None:
         session.add(
             DecisionLog(
                 claim_id=claim_id,
                 claim_version=version,
-                action=LogAction.CLAIM_APPROVED,
+                action=action,
                 decision_id=None,
                 reviewer_name=reviewer,
             )
         )
 
-    monkeypatch.setattr(review, "_log_approval", broken_log)
+    monkeypatch.setattr(review, "_log_decision", broken_log)
     with pytest.raises(IntegrityError), db_session.begin_nested():
         approve_claim(db_session, claim_id, "Dana", {})
 

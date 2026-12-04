@@ -3,12 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Claim review{% endblock %}</title>
+  <meta name="htmx-config" content='{"historyCacheSize":0,"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]}'>
+  <title>{{ page.title }}</title>
   <link rel="stylesheet" href="/static/review.css">
+  <script src="/static/htmx.min.js" defer></script>
+  <script src="/static/review.js" defer></script>
 </head>
-<body>
-  <header class="site">
-    <p class="site-name">Claim intake</p>
+<body hx-boost="true">
+  <a class="skip-link" href="#main" hx-boost="false">Skip to main content</a>
+  <header class="top">
+    <div class="top-inner">
+      <span class="product">Claim intake</span>
+      <span class="tag">Synthetic data</span>
+      <nav class="nav" aria-label="Main">
+        <a href="/claims"{% if page.on_queue %} aria-current="page"{% endif %}>Claims queue</a>
+      </nav>
+    </div>
   </header>
   <main id="main">
     {% block main %}{% endblock %}

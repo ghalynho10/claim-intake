@@ -1,43 +1,49 @@
-"""The review pages: show a claim, approve it, and retry its save (spec 0005).
+"""The review pages: the queue, a claim's screen, and approve, reject and retry
+(spec 0005, spec 0007).
 
 Post, redirect, get: each POST ends in a 303 to the claim page, which reads the
-result from the database. The checks on approve run in a fixed order: 404
-(unknown or malformed id), 409 (not pending review), then 422 (the form).
+result from the database. The checks on approve and reject run in a fixed
+order: 404 (unknown or malformed id), 409 (not pending review), then 422 (the
+form). A `GET` of an action path (a bookmark, a typed address, Back after a
+form error) answers 303 to the claim page, so it never shows a bare 405.
 """
 
 import logging
 import uuid
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import RedirectResponse, Response
 
 from claim_intake.api.deps import ClaimsSystemDep, GraphDep, SessionsDep
-from claim_intake.claims_system.client import SavedRecord
+from claim_intake.db.queue import read_queue
 from claim_intake.db.review import (
     NotPendingReview,
     ReviewClaimNotFound,
-    ReviewView,
     approve_claim,
+    claim_exists,
     read_review,
+    reject_claim,
 )
 from claim_intake.db.states import ClaimStatus, EvidenceStatus
-from claim_intake.graph.flow import resume_after_approval
+from claim_intake.graph.flow import resume_after_decision
 from claim_intake.graph.save import save_approved
 from claim_intake.logging import claim_id_var, log_event
-from claim_intake.ui.forms import FormError, FormRejected, parse_review_form
+from claim_intake.ui.forms import FormRejected, parse_reject_form, parse_review_form
 from claim_intake.ui.pages import (
-    CLAIM_STATUS_TEXT,
-    SAVE_NOT_FINISHED,
-    field_rows,
+    QUEUE_URL,
+    claim_screen,
+    claim_url,
+    queue_page,
+    review_page,
     templates,
 )
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/claims", tags=["review"])
+router = APIRouter(tags=["review"])
 
 
 def _parse_id(claim_id: str) -> uuid.UUID:
@@ -67,34 +73,38 @@ async def form_items(request: Request) -> list[tuple[str, str]]:
 FormItemsDep = Annotated[list[tuple[str, str]], Depends(form_items)]
 
 
-def _page(
+def _render(
     request: Request,
-    view: ReviewView,
-    *,
-    record: SavedRecord | None = None,
-    refill: Mapping[str, str] | None = None,
-    errors: Sequence[FormError] = (),
+    template: str,
+    page: object,
     status_code: int = status.HTTP_200_OK,
 ) -> Response:
-    by_target = {error.target: error.text for error in errors}
-    context: dict[str, Any] = {
-        "claim": view,
-        "status_text": CLAIM_STATUS_TEXT[view.status],
-        "rows": field_rows(view, record, refill, by_target),
-        "record": record,
-        "errors": errors,
-        "reviewer_name": (refill or {}).get("reviewer_name", ""),
-        "reviewer_error": by_target.get("reviewer_name"),
-        "save_not_finished": SAVE_NOT_FINISHED,
-    }
-    return templates.TemplateResponse(request, "claim.html", context, status_code=status_code)
+    return templates.TemplateResponse(request, template, {"page": page}, status_code=status_code)
 
 
-@router.get("/{claim_id}")
+def _to_claim(claim_id: uuid.UUID) -> Response:
+    return RedirectResponse(claim_url(claim_id), status_code=status.HTTP_303_SEE_OTHER)
+
+
+@router.get("/")
+def home() -> Response:
+    """The queue is the start page."""
+    return RedirectResponse(QUEUE_URL, status_code=status.HTTP_302_FOUND)
+
+
+@router.get("/claims")
+def queue(request: Request, sessions: SessionsDep) -> Response:
+    """What needs action first, then the latest closed claims, from status only."""
+    with sessions() as session:
+        data = read_queue(session)
+    return _render(request, "queue.html", queue_page(data))
+
+
+@router.get("/claims/{claim_id}")
 def get_claim(
     claim_id: str, request: Request, sessions: SessionsDep, claims_system: ClaimsSystemDep
 ) -> Response:
-    """The claim page; what it shows depends on the claim's status."""
+    """The claim's screen; which one depends on the claim's status."""
     cid = _parse_id(claim_id)
     with sessions() as session:
         view = read_review(session, cid)
@@ -103,10 +113,23 @@ def get_claim(
             if view.status == ClaimStatus.SAVED
             else None
         )
-    return _page(request, view, record=record)
+    screen = claim_screen(view, record)
+    return _render(request, screen.template, screen.page)
 
 
-@router.post("/{claim_id}/approve")
+@router.get("/claims/{claim_id}/approve")
+@router.get("/claims/{claim_id}/reject")
+@router.get("/claims/{claim_id}/save")
+def action_get(claim_id: str, sessions: SessionsDep) -> Response:
+    """An action path opened with `GET` goes to the claim page."""
+    cid = _parse_id(claim_id)
+    with sessions() as session:
+        if not claim_exists(session, cid):
+            raise ReviewClaimNotFound()
+    return _to_claim(cid)
+
+
+@router.post("/claims/{claim_id}/approve")
 def approve(
     claim_id: str,
     request: Request,
@@ -127,22 +150,46 @@ def approve(
         if isinstance(form, FormRejected):
             # The page shows the reviewer's typed values again so no edit is
             # lost; the messages and the summary name the boxes only.
-            return _page(
-                request,
-                view,
-                refill=form.refill,
-                errors=form.errors,
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            )
+            page = review_page(view, refill=form.refill, errors=form.errors)
+            return _render(request, "review.html", page, status.HTTP_422_UNPROCESSABLE_CONTENT)
 
         with sessions.begin() as session:
             approval = approve_claim(session, cid, form.reviewer_name, form.values)
         log_event(logger, "review.approved", corrected=len(approval.corrected))
-        resume_after_approval(graph, sessions, claims_system, cid)
-    return RedirectResponse(f"/claims/{cid}", status_code=status.HTTP_303_SEE_OTHER)
+        resume_after_decision(graph, sessions, claims_system, cid)
+    return _to_claim(cid)
 
 
-@router.post("/{claim_id}/save")
+@router.post("/claims/{claim_id}/reject")
+def reject(
+    claim_id: str,
+    request: Request,
+    items: FormItemsDep,
+    sessions: SessionsDep,
+    graph: GraphDep,
+    claims_system: ClaimsSystemDep,
+) -> Response:
+    """Reject in one transaction, then resume the paused flow so it ends; the
+    save step finds no approved decision and writes nothing."""
+    cid = _parse_id(claim_id)
+    with _claim_context(cid):
+        with sessions() as session:
+            view = read_review(session, cid)
+        if view.status != ClaimStatus.PENDING_REVIEW:
+            raise NotPendingReview(cid)
+        form = parse_reject_form(items)
+        if isinstance(form, FormRejected):
+            page = review_page(view, refill=form.refill, errors=form.errors, reject_open=True)
+            return _render(request, "review.html", page, status.HTTP_422_UNPROCESSABLE_CONTENT)
+
+        with sessions.begin() as session:
+            reject_claim(session, cid, form.reviewer_name)
+        log_event(logger, "review.rejected")
+        resume_after_decision(graph, sessions, claims_system, cid)
+    return _to_claim(cid)
+
+
+@router.post("/claims/{claim_id}/save")
 def retry_save(claim_id: str, sessions: SessionsDep, claims_system: ClaimsSystemDep) -> Response:
     """Retry: the same save function, the decision's stored payload, the same key."""
     cid = _parse_id(claim_id)
@@ -152,4 +199,4 @@ def retry_save(claim_id: str, sessions: SessionsDep, claims_system: ClaimsSystem
         if view.status not in (ClaimStatus.APPROVED, ClaimStatus.SAVED):
             raise NotPendingReview(cid)
         save_approved(sessions, claims_system, cid)
-    return RedirectResponse(f"/claims/{cid}", status_code=status.HTTP_303_SEE_OTHER)
+    return _to_claim(cid)
