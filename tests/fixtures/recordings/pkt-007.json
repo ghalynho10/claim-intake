@@ -1,0 +1,348 @@
+{
+  "packet_id": "pkt-007",
+  "request_fingerprint": "f7a0d767be3d49b9713973657f8c8fc76e32290b273b8caeec052444d0befd29",
+  "prompt_label": "intake-v1",
+  "prompt_hash": "201b3d72a346",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "max_tokens": 2000,
+  "max_attempts": 2,
+  "recorded_on": "2026-12-03",
+  "attempts": 1,
+  "outcome": "succeeded",
+  "raw_reply": {
+    "id": "msg_011ChfWt7CpVzsg7mDEeV3Rp",
+    "container": null,
+    "content": [
+      {
+        "citations": null,
+        "text": "policy_number: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "My policy number is XU3778324.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 7,
+            "file_id": null,
+            "start_block_index": 6,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "XU3778324",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nreporter_name: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Amara Marchetti",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 20,
+            "file_id": null,
+            "start_block_index": 19,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Amara Marchetti",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nreporter_contact: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "You can call me at 555-0113.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 18,
+            "file_id": null,
+            "start_block_index": 17,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "555-0113",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nreporter_relationship: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The policyholder is my parent.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 8,
+            "file_id": null,
+            "start_block_index": 7,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "parent",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_date: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "It happened on 05/15/2026.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 9,
+            "file_id": null,
+            "start_block_index": 8,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "05/15/2026",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_time: absent\nloss_location: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "It happened at 370 Chestnut Road, Lakemont, WA.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 10,
+            "file_id": null,
+            "start_block_index": 9,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "370 Chestnut Road, Lakemont, WA",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_description: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "What happened: Hit from the side in a parking lot.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 11,
+            "file_id": null,
+            "start_block_index": 10,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Hit from the side in a parking lot",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nvehicle_year: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Our car is a 2016 Toyota Corolla.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 12,
+            "file_id": null,
+            "start_block_index": 11,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "2016",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nvehicle_make: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Our car is a 2016 Toyota Corolla.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 12,
+            "file_id": null,
+            "start_block_index": 11,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Toyota",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nvehicle_model: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Our car is a 2016 Toyota Corolla.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 12,
+            "file_id": null,
+            "start_block_index": 11,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Corolla",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\ndriver_name: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Maria Sorensen was driving. ",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 13,
+            "file_id": null,
+            "start_block_index": 12,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Maria Sorensen",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nother_party_name: absent\nother_party_vehicle: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The other car was a  Nissan Rogue.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 14,
+            "file_id": null,
+            "start_block_index": 13,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Nissan Rogue",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nother_party_insurer: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Their insurance is with Keystone Assurance.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 15,
+            "file_id": null,
+            "start_block_index": 14,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Keystone Assurance",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\ninjuries_reported: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Someone was hurt.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 16,
+            "file_id": null,
+            "start_block_index": 15,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "yes",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\ninjuries_who: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The passenger Ingrid Brennan went to urgnet care.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 17,
+            "file_id": null,
+            "start_block_index": 16,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Ingrid Brennan",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\npolice_report_filed: absent\npolice_report_number: absent",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-sonnet-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 2059,
+      "output_tokens": 534,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

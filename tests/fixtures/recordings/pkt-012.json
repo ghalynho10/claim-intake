@@ -1,0 +1,308 @@
+{
+  "packet_id": "pkt-012",
+  "request_fingerprint": "0224c77a9e521b1f2460d64ff2f66ada8b22284e72d8c415ca5a7d16b9946448",
+  "prompt_label": "intake-v1",
+  "prompt_hash": "201b3d72a346",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "max_tokens": 2000,
+  "max_attempts": 2,
+  "recorded_on": "2026-12-03",
+  "attempts": 1,
+  "outcome": "succeeded",
+  "raw_reply": {
+    "id": "msg_011ChfWuHdu34mFSDLPGYoGD",
+    "container": null,
+    "content": [
+      {
+        "citations": null,
+        "text": "policy_number: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Policy number: RV7608534",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 3,
+            "file_id": null,
+            "start_block_index": 2,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "RV7608534",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nreporter_name: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Reporter name: Rafael Castillo",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 5,
+            "file_id": null,
+            "start_block_index": 4,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Rafael Castillo",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nreporter_contact: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Phone: 555-0130",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 6,
+            "file_id": null,
+            "start_block_index": 5,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "555-0130",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nreporter_relationship: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Relationship to policyholder: Parent",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 7,
+            "file_id": null,
+            "start_block_index": 6,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "parent",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_date: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Date of loss:  October 20, 2026",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 9,
+            "file_id": null,
+            "start_block_index": 8,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "October 20, 2026",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_time: absent\nloss_location: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Location: 545 Hickory Avenue, Brookdale, AZ",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 10,
+            "file_id": null,
+            "start_block_index": 9,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "545 Hickory Avenue, Brookdale, AZ",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_description: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Description: Hit from the side in a parking lot",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 11,
+            "file_id": null,
+            "start_block_index": 10,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Hit from the side in a parking lot",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nvehicle_year: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Year:  2012",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 13,
+            "file_id": null,
+            "start_block_index": 12,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "2012",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nvehicle_make: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Make: Hyundai",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 14,
+            "file_id": null,
+            "start_block_index": 13,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Hyundai",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nvehicle_model: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Model: Elantra",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 15,
+            "file_id": null,
+            "start_block_index": 14,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Elantra",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\ndriver_name: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Driver: Dmitri Moreau",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 16,
+            "file_id": null,
+            "start_block_index": 15,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Dmitri Moreau",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nother_party_name: absent\nother_party_vehicle: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Other party vehicle:  Mazda Miata",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 18,
+            "file_id": null,
+            "start_block_index": 17,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Mazda Miata",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nother_party_insurer: absent\ninjuries_reported: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Injuries reported: no",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 20,
+            "file_id": null,
+            "start_block_index": 19,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "no",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\ninjuries_who: absent\npolice_report_filed: absent\npolice_report_number: absent",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-sonnet-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 1976,
+      "output_tokens": 486,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

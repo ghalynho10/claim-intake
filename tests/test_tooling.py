@@ -190,3 +190,43 @@ def test_import_contract_runs_before_each_commit_and_in_ci() -> None:
     workflow: dict[str, Any] = yaml.safe_load(CI_WORKFLOW.read_text())
     lint_steps = [step.get("run") for step in workflow["jobs"]["lint"]["steps"]]
     assert "uv run lint-imports" in lint_steps
+
+
+# --- the score job (spec 0006, AC-10) ----------------------------------------------
+
+
+def test_ci_scores_every_push_and_pull_request_with_no_database_or_secrets() -> None:
+    workflow: dict[str, Any] = yaml.safe_load(CI_WORKFLOW.read_text())
+    # PyYAML reads the bare `on` key as True.
+    triggers = workflow[True]
+    assert triggers["push"]["branches"] == ["main"]
+    assert "pull_request" in triggers
+    assert workflow["permissions"] == {"contents": "read"}
+
+    job = workflow["jobs"]["score"]
+    assert "services" not in job
+    assert "env" not in job
+    assert "permissions" not in job  # inherits the workflow's contents: read
+    assert "secrets" not in CI_WORKFLOW.read_text().split("  score:")[1].split("\n  image:")[0]
+    steps = job["steps"]
+    for step in steps:
+        if "uses" in step:
+            ref = step["uses"].split("@")[1]
+            assert len(ref) == 40 and all(c in "0123456789abcdef" for c in ref), step["uses"]
+    checkout = next(s for s in steps if s.get("uses", "").startswith("actions/checkout@"))
+    assert checkout["with"]["persist-credentials"] is False
+    runs = [s.get("run") for s in steps]
+    assert runs[-2:] == ["uv sync --locked", "uv run python -m claim_intake.scoring"]
+    # The gate runs as is: no flag that rewrites the baseline, no step that hides a failure.
+    assert not any("--update-baseline" in (r or "") for r in runs)
+    assert not any(s.get("continue-on-error") for s in steps)
+    assert not job.get("continue-on-error")
+
+
+def test_the_score_job_uses_the_same_pinned_actions_as_the_test_job() -> None:
+    workflow: dict[str, Any] = yaml.safe_load(CI_WORKFLOW.read_text())
+
+    def uses(job: str) -> list[str]:
+        return [s["uses"] for s in workflow["jobs"][job]["steps"] if "uses" in s]
+
+    assert uses("score") == uses("test")

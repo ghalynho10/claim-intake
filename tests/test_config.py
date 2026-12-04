@@ -117,6 +117,22 @@ def test_extraction_defaults() -> None:
     assert settings.max_document_chars == 5000
 
 
+def test_without_the_env_file_only_real_environment_variables_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Spec 0006, AC-5: the scoring commands ignore a `.env` in the working folder."""
+    Path(".env").write_text(f"EXTRACTION_MODEL=claude-other\nANTHROPIC_API_KEY={SECRET}\n")
+    # Control: by default the file is read.
+    assert load_or_exit(ExtractionSettings).extraction_model == "claude-other"
+
+    settings = load_or_exit(ExtractionSettings, read_env_file=False)
+    assert settings.extraction_model == DEFAULT_MODEL
+    assert settings.anthropic_api_key is None
+
+    monkeypatch.setenv("EXTRACTION_EFFORT", "high")
+    assert load_or_exit(ExtractionSettings, read_env_file=False).extraction_effort == "high"
+
+
 def test_extraction_settings_need_no_database() -> None:
     assert not {name for name in ExtractionSettings.model_fields if "database" in name}
     assert set(ExtractionSettings.model_fields) <= set(Settings.model_fields)

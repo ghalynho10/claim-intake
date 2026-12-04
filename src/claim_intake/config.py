@@ -116,13 +116,15 @@ class MigrateSettings(BaseSettings):
     log_level: LogLevel = "INFO"
 
 
-def load_or_exit[T: BaseSettings](cls: type[T]) -> T:
+def load_or_exit[T: BaseSettings](cls: type[T], *, read_env_file: bool = True) -> T:
     """Build settings, or print one line per bad setting and exit 1.
 
-    The lines name the variable and the problem, never the value.
+    The lines name the variable and the problem, never the value. With
+    `read_env_file=False` only real environment variables count, so a `.env`
+    in the working folder cannot change the result (the scoring commands).
     """
     try:
-        return cls()
+        return cls() if read_env_file else cls(_env_file=None)
     except ValidationError as exc:
         for err in exc.errors(include_input=False, include_url=False):
             name = ".".join(str(part) for part in err["loc"]).upper()

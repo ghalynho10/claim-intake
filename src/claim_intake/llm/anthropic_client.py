@@ -12,14 +12,27 @@ Errors: every SDK error (`anthropic.AnthropicError`) becomes one
 message is dropped, because it can echo request details.
 """
 
+import hashlib
+import json
 from collections.abc import Sequence
+from typing import TypedDict
 
 import anthropic
-from anthropic.types import DocumentBlockParam, Message, MessageParam
+from anthropic.types import DocumentBlockParam, Message, MessageParam, OutputConfigParam
 
 from claim_intake.config import ExtractionSettings
 from claim_intake.llm.client import ModelCallError, ModelReply
 from claim_intake.llm.prompt import INSTRUCTION, SYSTEM_PROMPT
+
+
+class MessageRequest(TypedDict):
+    """The whole body `create` sends: the one definition of an extraction request."""
+
+    model: str
+    max_tokens: int
+    system: str
+    messages: list[MessageParam]
+    output_config: OutputConfigParam
 
 
 def request_messages(units: Sequence[str]) -> list[MessageParam]:
@@ -37,6 +50,31 @@ def request_messages(units: Sequence[str]) -> list[MessageParam]:
         "citations": {"enabled": True},
     }
     return [{"role": "user", "content": [document, {"type": "text", "text": INSTRUCTION}]}]
+
+
+def build_request(units: Sequence[str], settings: ExtractionSettings) -> MessageRequest:
+    """The exact body `create` sends for this document and these settings.
+
+    Pure and keyless, so the scorer can rebuild it to tell whether a stored
+    recording still answers the request the current code would send.
+    """
+    return {
+        "model": settings.extraction_model,
+        "max_tokens": settings.extraction_max_tokens,
+        "system": SYSTEM_PROMPT,
+        "messages": request_messages(units),
+        "output_config": {"effort": settings.extraction_effort},
+    }
+
+
+def request_fingerprint(body: MessageRequest) -> str:
+    """The SHA 256 of the body as canonical JSON (sorted keys, no spaces).
+
+    Any change to the prompt, the document, the model, effort or `max_tokens`
+    changes it, so it names one request exactly.
+    """
+    canonical = json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def to_reply(message: Message) -> ModelReply:
@@ -66,15 +104,9 @@ class AnthropicModelClient:
         )
 
     def create(self, units: Sequence[str]) -> ModelReply:
-        settings = self._settings
+        body = build_request(units, self._settings)
         try:
-            message = self._client.messages.create(
-                model=settings.extraction_model,
-                max_tokens=settings.extraction_max_tokens,
-                system=SYSTEM_PROMPT,
-                messages=request_messages(units),
-                output_config={"effort": settings.extraction_effort},
-            )
+            message = self._client.messages.create(**body)
         except anthropic.AnthropicError as error:
             # `from None`: the SDK's message stays out of any traceback.
             raise ModelCallError(type(error).__name__, getattr(error, "request_id", None)) from None
@@ -82,14 +114,15 @@ class AnthropicModelClient:
 
     def count_input_tokens(self, units: Sequence[str]) -> int:
         """Input tokens for this document with the exact system and messages
-        `create` sends. Free: `count_tokens` makes no model call."""
-        settings = self._settings
+        `create` sends (its body less `max_tokens`, which counting does not take).
+        Free: `count_tokens` makes no model call."""
+        body = build_request(units, self._settings)
         try:
             counted = self._client.messages.count_tokens(
-                model=settings.extraction_model,
-                system=SYSTEM_PROMPT,
-                messages=request_messages(units),
-                output_config={"effort": settings.extraction_effort},
+                model=body["model"],
+                system=body["system"],
+                messages=body["messages"],
+                output_config=body["output_config"],
             )
         except anthropic.AnthropicError as error:
             raise ModelCallError(type(error).__name__, getattr(error, "request_id", None)) from None

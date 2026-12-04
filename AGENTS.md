@@ -28,6 +28,8 @@ uv run pre-commit run --all-files
 uv run lint-imports                        # import contract: only claim_intake.claims_system imports its table models
 uv run python -m claim_intake.generator    # write the 20 synthetic dev packets to data/dev/ (--force replaces them)
 uv run --env-file .env python -m claim_intake.loader --packet pkt-001  # show the intake cost estimate without posting
+uv run python -m claim_intake.scoring                     # score the dev packets against the committed baseline (offline, exits 1 on any change)
+uv run --env-file .env python -m claim_intake.scoring record --all  # paid: prints a worst case estimate; only --yes makes the calls
 ```
 
 ## Specs
@@ -41,6 +43,7 @@ Stored in `docs/specs/NNNN-title/` (`index.md`, `rationale.md`, `verify.md`). `d
 - Claim fields: `claim_intake/fields.py` (`FieldName`) is the one list of the 19 fields, in contract order. Every layer imports it, never copies it. `CHOICE_VALUES` there is the one list of allowed words for the three choice fields.
 - Approved payload: `claim_intake/payload.py` (`build_payload`, `payload_hash`) is the one place the claims system payload and its hash are built; feature 10 changes the format there.
 - Generated data goes to the ignored `data/` folder and is rebuilt from a seed, never committed.
+- Exception to the line above: `tests/fixtures/recordings/` is committed, because recorded model replies cannot be rebuilt from a seed (spec 0006). Re-record only after a measured estimate and the engineer's go.
 - Strict typing: every function fully annotated, no implicit `Any`, mypy strict passes.
 - Docstrings: a module docstring on every module, and one on public functions and classes saying why, not what.
 - Errors: typed exceptions per layer; the api layer maps them to HTTP responses in one place, and the ui layer maps its review errors to HTML pages in one place (`ui/errors.py`); messages never echo secrets, URLs or claim values.
@@ -100,6 +103,7 @@ which /checkpoint reads and ages out.
 <!-- Nested AGENTS.md files are listed here as they are created -->
 - [src/claim_intake/generator/AGENTS.md](src/claim_intake/generator/AGENTS.md): the synthetic packet generator, its command, determinism and label rules
 - [src/claim_intake/graph/AGENTS.md](src/claim_intake/graph/AGENTS.md): the extraction graph, its durable state and review interrupt rules
+- [src/claim_intake/scoring/AGENTS.md](src/claim_intake/scoring/AGENTS.md): the scoring harness, its recordings, baseline gate and record command
 - [src/claim_intake/llm/AGENTS.md](src/claim_intake/llm/AGENTS.md): the model client seam, parsing rules and safe test fake
 - [src/claim_intake/ui/AGENTS.md](src/claim_intake/ui/AGENTS.md): the review pages, their form parsing, HTML error mapping, templates and vendored HTMX
 

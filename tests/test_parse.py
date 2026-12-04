@@ -121,9 +121,26 @@ def test_empty_value_and_absent_value_are_absent() -> None:
         assert _field(parsed, name) == (None, ())
 
 
-def test_uncited_value_is_absent() -> None:
+def test_uncited_value_is_absent_and_dropped_as_uncited() -> None:
     lines = _all_absent_except(vehicle_make=ScriptedLine("vehicle_make", "Kia"))
-    assert _field(_parse(lines), FieldName.VEHICLE_MAKE) == (None, ())
+    parsed = _parse(lines)
+    assert _field(parsed, FieldName.VEHICLE_MAKE) == (None, ())
+    assert parsed.drops == (Drop(FieldName.VEHICLE_MAKE, "uncited_value"),)
+
+
+def test_a_cited_value_whose_citations_all_fail_is_not_uncited() -> None:
+    """The citation reasons already say what happened; no second drop."""
+    lines = _all_absent_except(
+        vehicle_make=ScriptedLine("vehicle_make", "Kia", [Cite(3, 4, "wrong text")])
+    )
+    assert _parse(lines).drops == (Drop(FieldName.VEHICLE_MAKE, "text_mismatch"),)
+
+
+def test_a_not_allowed_choice_is_not_also_uncited() -> None:
+    lines = _all_absent_except(
+        injuries_reported=ScriptedLine("injuries_reported", "maybe"),
+    )
+    assert _parse(lines).drops == (Drop(FieldName.INJURIES_REPORTED, "not_allowed_value"),)
 
 
 def test_decorated_name_forms_are_ignored_and_counted() -> None:
@@ -146,7 +163,12 @@ def test_block_overlapping_two_field_lines_loses_its_citations() -> None:
     parsed = parse_reply(raw, UNITS)
     assert _field(parsed, FieldName.VEHICLE_MAKE) == (None, ())
     assert _field(parsed, FieldName.VEHICLE_MODEL) == (None, ())
-    assert [d.reason for d in parsed.drops] == ["ambiguous_block"]
+    # Both lines are left with a value and no citation, and both are true (spec 0006).
+    assert parsed.drops == (
+        Drop(None, "ambiguous_block"),
+        Drop(FieldName.VEHICLE_MAKE, "uncited_value"),
+        Drop(FieldName.VEHICLE_MODEL, "uncited_value"),
+    )
 
 
 def test_block_overlapping_no_field_line_loses_its_citations() -> None:
@@ -157,7 +179,11 @@ def test_block_overlapping_no_field_line_loses_its_citations() -> None:
     )
     parsed = parse_reply(raw, UNITS)
     assert _field(parsed, FieldName.VEHICLE_MAKE) == (None, ())
-    assert [d.reason for d in parsed.drops] == ["ambiguous_block", "ambiguous_block"]
+    assert parsed.drops == (
+        Drop(None, "ambiguous_block"),
+        Drop(None, "ambiguous_block"),
+        Drop(FieldName.VEHICLE_MAKE, "uncited_value"),
+    )
 
 
 def test_cited_block_with_surrounding_newlines_attaches_to_its_line() -> None:

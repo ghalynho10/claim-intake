@@ -197,7 +197,8 @@ def _field(
 
     Citations on a line that cannot give a value are dropped with a reason
     naming the case: `repeated_field`, `empty_value` or `absent_value`. A
-    missing line has no citations, so it drops nothing.
+    missing line has no citations, so it drops nothing. A usable value with no
+    citation attached drops as `uncited_value`.
     """
     # A missing or repeated line is never guessed between: the field is absent.
     if len(lines) != 1:
@@ -211,6 +212,11 @@ def _field(
     value = _choice_value(name, line.value)
     if value is None:
         drops.append(Drop(name, "not_allowed_value"))
+        return ParsedField(name)
+    if not line.citations:
+        # A usable value with nothing to cite it (none given, or an
+        # `ambiguous_block` took them): absent, and counted (spec 0006).
+        drops.append(Drop(name, "uncited_value"))
         return ParsedField(name)
 
     spans: set[Span] = set()
