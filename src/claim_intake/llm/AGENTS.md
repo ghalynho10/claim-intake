@@ -16,6 +16,8 @@ Do not retain an SDK error message. `ModelCallError` keeps only its class name a
 
 A field is found only with a usable value and at least one valid citation. Record why every rejected citation or value was dropped, without claim text.
 
+`build_request` in `anthropic_client.py` is the one definition of the body `create` sends, and `request_fingerprint` hashes it. The scorer rebuilds both to tell whether a recording is stale, so change the request only there.
+
 Use `FakeModelClient` for normal tests. `pytest -m live` calls the paid provider and runs only after a cost estimate and the engineer's approval.
 
 _Drafted by /sync from the introducing change, worth a quick human pass._
