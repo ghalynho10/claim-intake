@@ -266,6 +266,28 @@ def test_line_chips_are_at_least_24_px() -> None:
     assert _px("--size-chip") >= 24
 
 
+# The outer container of every page's content, and the header's: the queue,
+# the review bar and layout, the decided body, and the 404, 409 and 500
+# message. A new page container joins this list.
+PAGE_CONTAINERS = (".top-inner", ".page", ".bar", ".layout", ".body", ".message")
+PHONE = "@media (max-width: 47.99rem)"
+
+
+def test_every_page_container_takes_the_phone_gutter() -> None:
+    """The side gutter is 24 px, 16 px on phones, on every page."""
+    assert _px("--space-5") == 24 and _px("--space-4") == 16
+    narrowed = {
+        part.strip()
+        for at, sel, d in BLOCKS
+        if at == (PHONE,) and d.get("padding-inline") == "var(--space-4)"
+        for part in sel.split(",")
+    }
+    for container in PAGE_CONTAINERS:
+        [wide] = [d for at, sel, d in BLOCKS if not at and sel == container]
+        assert wide["padding"].split()[-1] == "var(--space-5)", container
+        assert container in narrowed, f"{container} keeps the 24 px gutter on phones"
+
+
 def test_scroll_padding_keeps_targets_clear_of_the_sticky_bar() -> None:
     [html] = [d for at, sel, d in BLOCKS if not at and sel == "html"]
     assert html["scroll-padding-top"] == "var(--size-bar-offset)"

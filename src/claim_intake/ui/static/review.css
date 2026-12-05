@@ -773,7 +773,7 @@ h1[tabindex="-1"] { width: fit-content; }
 
 @media (max-width: 47.99rem) {
   html { scroll-padding-top: var(--space-4); }
-  .top-inner, .page, .bar, .layout, .body { padding-inline: var(--space-4); }
+  .top-inner, .page, .bar, .layout, .body, .message { padding-inline: var(--space-4); }
   .bar { position: static; }
   .bar .btn, .reject > summary { min-height: var(--size-touch); }
   .reviewer { flex-basis: 100%; }
