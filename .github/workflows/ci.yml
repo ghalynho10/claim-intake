@@ -67,6 +67,10 @@ jobs:
         run: uv sync --locked
       - name: Run tests
         run: uv run pytest
+      - name: Install Chromium
+        run: uv run playwright install --with-deps chromium
+      - name: Run browser tests
+        run: uv run pytest -m e2e
 
   score:
     # Replays the committed recordings: no database, no API key, no model call.
