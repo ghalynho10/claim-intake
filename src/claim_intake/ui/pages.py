@@ -114,6 +114,7 @@ CONFLICT_TEXT = (
 )
 ERROR_TITLE = "Something went wrong"
 ERROR_TEXT = "Open the claim to see where it stands."
+ERROR_TEXT_NO_CLAIM = "The claims queue shows where each claim stands."
 
 EXTRACTING_TITLE = "The fields are not ready yet"
 EXTRACTING_TEXT = (

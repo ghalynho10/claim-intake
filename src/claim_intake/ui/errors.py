@@ -20,6 +20,7 @@ from claim_intake.ui.pages import (
     CONFLICT_TEXT,
     CONFLICT_TITLE,
     ERROR_TEXT,
+    ERROR_TEXT_NO_CLAIM,
     ERROR_TITLE,
     NOT_FOUND_TEXT,
     NOT_FOUND_TITLE,
@@ -82,9 +83,12 @@ def _server_error(request: Request, exc: Exception) -> Response:
     this response, so the server logs it as before."""
     if not is_page_path(request.url.path):
         return PlainTextResponse("Internal Server Error", status_code=500)
+    # The text points where the page's buttons go: the claim, or the queue.
+    claim_id = _claim_in_path(request)
+    text = ERROR_TEXT if claim_id is not None else ERROR_TEXT_NO_CLAIM
     return _message(
         request,
-        message_page(ERROR_TITLE, ERROR_TEXT, _claim_in_path(request)),
+        message_page(ERROR_TITLE, text, claim_id),
         status.HTTP_500_INTERNAL_SERVER_ERROR,
     )
 

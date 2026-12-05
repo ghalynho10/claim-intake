@@ -26,6 +26,8 @@ from claim_intake.fields import CHOICE_VALUES, FieldName
 from claim_intake.llm.fake import scripted_reply
 from claim_intake.ui.labels import FIELD_GROUPS, FIELD_LABELS
 from claim_intake.ui.pages import (
+    ERROR_TEXT,
+    ERROR_TEXT_NO_CLAIM,
     EVIDENCE_TEXT,
     EXTRACTING_TITLE,
     FAILED_TITLE,
@@ -389,6 +391,34 @@ def test_every_error_page_has_fixed_text_the_htmx_meta_and_one_focus_target(
     assert NOT_FOUND_TEXT in unknown_path.text and NOT_FOUND_TEXT in wrong_method.text
     assert "Ana Ruiz secret value" not in crashed.text
     assert "Something went wrong" in crashed.text
+
+
+def test_a_500_text_matches_its_buttons_with_and_without_a_claim(
+    server_error_client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With a claim in the path the page sends you to the claim; with none,
+    its text and its one button both send you to the queue."""
+    claim_id = make_pending_claim(db_session)
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("claim_intake.ui.router.read_review", broken)
+    monkeypatch.setattr("claim_intake.ui.router.read_queue", broken)
+    with_claim = server_error_client.get(f"/claims/{claim_id}")
+    without_claim = server_error_client.get("/claims")
+
+    def buttons(html: str) -> list[tuple[str, str | None]]:
+        return [(a.text, a.attrs.get("href")) for a in Page(html).links if "btn" in a.classes()]
+
+    assert with_claim.status_code == 500 and without_claim.status_code == 500
+    assert ERROR_TEXT in with_claim.text and ERROR_TEXT_NO_CLAIM not in with_claim.text
+    assert buttons(with_claim.text) == [
+        ("Open the claim", f"/claims/{claim_id}"),
+        ("Back to the claims queue", "/claims"),
+    ]
+    assert ERROR_TEXT_NO_CLAIM in without_claim.text and ERROR_TEXT not in without_claim.text
+    assert buttons(without_claim.text) == [("Go to the claims queue", "/claims")]
 
 
 def test_paths_outside_the_pages_keep_the_framework_answer(no_graph_client: TestClient) -> None:
