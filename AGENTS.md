@@ -21,6 +21,8 @@ docker compose up --build                  # whole system, one command
 docker compose up -d db && uv run python -m claim_intake.db.migrate   # host loop: db + migrate
 uv run uvicorn claim_intake.api.app:create_app --factory --reload     # host loop: app
 uv run --env-file .env pytest              # tests (real Postgres via TEST_DATABASE_URL; paid API tests need -m live)
+uv run playwright install chromium         # once per machine: the browser for the e2e tests
+uv run --env-file .env pytest -m e2e       # browser tests of the review pages (opt in; CI runs them in the test job)
 uv run pre-commit install                  # once per clone: pre-commit and commit-msg hooks
 uv run ruff check . && uv run ruff format .
 uv run mypy src/claim_intake
@@ -51,6 +53,7 @@ Stored in `docs/specs/NNNN-title/` (`index.md`, `rationale.md`, `verify.md`). `d
 - Logs: one JSON line per event to stderr from every entry point, with `request_id` and `claim_id`. Never log claim text or field values.
 - Data model: a state column's allowed values are a `StrEnum` in `db/states.py` (no SQLAlchemy import), stored as text with a named CHECK through `db.base.state_column`, never a native Postgres enum. Every constraint takes its naming convention name, and tests pin those names, so renaming one is a breaking change.
 - UI meets WCAG AA: works by keyboard, labelled fields, readable contrast.
+- Browser tests carry the `e2e` marker: skipped by default (`-m "not live and not e2e"`), run in CI's `test` job after `playwright install`, and drive a live app on the test database with the fake model client.
 - Tests: pure logic gets unit tests with no fakes; DB, graph and API paths get integration tests against real Postgres, never a database mock. A feature ships with its tests. Paid model API tests carry the `live` marker, never run in CI, and run only after a measured cost estimate and the engineer's go. Tests never read the developer's `.env`: build settings explicitly and generate every password, key or token at test time with `secrets.token_hex(8)`.
 - Conventional commit messages (`feat:`, `fix:`, `chore:`, `docs:`, `test:`, `refactor:`).
 
@@ -83,7 +86,7 @@ Installed in `.agents/skills/` (gitignored, so these links resolve only on the e
 - [docker-compose-patterns](.agents/skills/docker-compose-patterns/): `docker/skills`, services, healthchecks, dependency order
 - [github-actions-hardening](.agents/skills/github-actions-hardening/): `github/awesome-copilot`, CI workflow security
 
-Not yet chosen (offer when their feature starts): `htmx`, `anthropic-claude-development` (`mindrally/skills`), `python-mcp-server-generator`, `pytest-coverage`.
+Not yet chosen (offer when their feature starts): `htmx` (offered when feature 7 added `hx-` attributes: "Not now, later", 2026-12-05), a `pytest-playwright` skill (offered when feature 7 added the browser tests: "Not now, later", 2026-12-05), `anthropic-claude-development` (`mindrally/skills`), `python-mcp-server-generator`, `pytest-coverage`.
 Declined: `postgresql-best-practices` (conflicts with the naming convention and the accepted columns).
 Deferred: `sqlalchemy-alembic-expert-best-practices-code-review` (`wispbit-ai/skills`), pinned to a commit, revisit when migrations first run against data that matters (the Phase 2 deployment).
 MCP servers: none connected (GitHub MCP server skipped for now; no PostgreSQL MCP server for now).
