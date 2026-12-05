@@ -1,0 +1,455 @@
+"""The review pages in a real browser (spec 0007, AC-5 to AC-9): what only a
+browser can show, the `review.js` layer, focus after a load or a boosted swap,
+and page width. Opt in with `uv run --env-file .env pytest -m e2e`; needs
+`uv run playwright install chromium` once.
+
+The app runs in a thread against the test database with a fake model client
+and a random key, built the way the other fixtures build it. Claims are
+committed so the app's own connections see them, and deleted after each test.
+pytest-playwright gives every test a fresh browser context, so no cached
+static file or stored state crosses tests.
+"""
+
+import threading
+import time
+import uuid
+from collections.abc import Callable, Iterator
+from typing import Any
+
+import pytest
+import uvicorn
+from playwright.sync_api import Browser, Page, Request, expect
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
+
+from claim_intake.api.app import create_app
+from claim_intake.config import Settings
+from claim_intake.db.review import approve_claim
+from claim_intake.fields import FieldName
+from claim_intake.llm.fake import FakeModelClient
+from claim_intake.ui.pages import REJECTED_TITLE
+from conftest import build_settings
+from review_helpers import FOUND, delete_claim, make_pending_claim
+
+pytestmark = pytest.mark.e2e
+
+# Where review_helpers' claim cites each field: its 4 lines are line-1 to line-4.
+POLICY_LINE, REPORTER_LINE, LOSS_LINE = "line-1", "line-2", "line-3"
+
+# Every line and row whose background is not transparent: what a person sees as lit.
+LIT = """() => {
+  const lit = (el) => getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)';
+  return {
+    lines: [...document.querySelectorAll('.line')].filter(lit).map((el) => el.id),
+    rows: [...document.querySelectorAll('.row')].filter(lit).map((el) => el.id),
+  };
+}"""
+
+ACTIVE_ID = "() => document.activeElement && document.activeElement.id"
+ACTIVE_TAG = "() => document.activeElement && document.activeElement.tagName"
+
+
+@pytest.fixture(scope="module")
+def live_url(settings: Settings) -> Iterator[str]:
+    """The app on a free local port: test database, fake model client, a random key."""
+    app = create_app(
+        build_settings(settings.database_url),
+        model_client=FakeModelClient([]),
+        run_startup_sweep=False,
+    )
+    config = uvicorn.Config(
+        app, host="127.0.0.1", port=0, log_config=None, access_log=False, lifespan="on"
+    )
+    server = uvicorn.Server(config)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 15
+    while not server.started:
+        if time.monotonic() > deadline or not thread.is_alive():
+            pytest.fail("the app did not start")
+        time.sleep(0.05)
+    port = server.servers[0].sockets[0].getsockname()[1]
+    try:
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        server.should_exit = True
+        thread.join(timeout=15)
+
+
+@pytest.fixture
+def browser_context_args(browser_context_args: dict[str, Any]) -> dict[str, Any]:
+    """Reduced motion turns the highlight transitions off, so a read of a
+    background colour never lands mid fade."""
+    return {**browser_context_args, "reduced_motion": "reduce"}
+
+
+SeedClaim = Callable[..., uuid.UUID]
+
+
+@pytest.fixture
+def seed_claim(engine: Engine) -> Iterator[SeedClaim]:
+    """`seed_claim()` commits a claim waiting for review; `approved=True`
+    approves it with no save, so it waits for Retry. All deleted after."""
+    made: list[uuid.UUID] = []
+
+    def make(*, approved: bool = False) -> uuid.UUID:
+        with Session(engine) as session:
+            claim_id = make_pending_claim(session)
+            if approved:
+                values = {name: FOUND[name][0] if name in FOUND else "" for name in FieldName}
+                approve_claim(session, claim_id, "Dana Reviewer", values)
+            session.commit()
+        made.append(claim_id)
+        return claim_id
+
+    yield make
+    with Session(engine) as session:
+        for claim_id in made:
+            delete_claim(session, claim_id)
+        session.commit()
+
+
+def _lit(page: Page) -> dict[str, list[str]]:
+    result: dict[str, list[str]] = page.evaluate(LIT)
+    return result
+
+
+def _open(page: Page, live_url: str, claim_id: uuid.UUID) -> None:
+    page.goto(f"{live_url}/claims/{claim_id}")
+    page.mouse.move(0, 0)
+
+
+def _click(page: Page, selector: str) -> None:
+    """Click, then move the pointer off, so no hover style counts as lit."""
+    page.locator(selector).click()
+    page.mouse.move(0, 0)
+
+
+# --- one field's evidence lit at a time (AC-8, /debug's regression) ---------------
+
+
+def test_a_chip_click_after_a_focused_field_lights_only_the_chips_line(
+    page: Page, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: AC-8 (one field lit at a time, 956a8bc)
+    _open(page, live_url, seed_claim())
+    page.focus("#f_reporter_name")
+    assert _lit(page) == {"lines": [REPORTER_LINE], "rows": ["row-f_reporter_name"]}
+    expect(page.locator("#pane-note")).to_have_text("Reporter name cites line 2")
+
+    _click(page, f'#row-f_loss_date a.chip[href="#{LOSS_LINE}"]')
+
+    assert page.evaluate("() => document.querySelector(':target').id") == LOSS_LINE
+    assert _lit(page) == {"lines": [LOSS_LINE], "rows": []}
+    expect(page.locator("#pane-note")).to_have_text("")
+
+
+def test_focusing_a_third_field_lights_only_its_row_and_lines(
+    page: Page, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: AC-8 (the old :target line steps aside while a field is lit)
+    _open(page, live_url, seed_claim())
+    page.focus("#f_reporter_name")
+    _click(page, f'#row-f_loss_date a.chip[href="#{LOSS_LINE}"]')
+
+    page.focus("#f_policy_number")
+
+    assert _lit(page) == {"lines": [POLICY_LINE], "rows": ["row-f_policy_number"]}
+    expect(page.locator("#pane-note")).to_have_text("Policy number cites line 1")
+    assert page.evaluate(ACTIVE_ID) == "f_policy_number"
+
+
+def test_clicking_the_same_chip_again_lights_its_line_again(
+    page: Page, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: AC-8 (the hash does not change, yet the line lights again)
+    _open(page, live_url, seed_claim())
+    chip = f'#row-f_loss_date a.chip[href="#{LOSS_LINE}"]'
+    _click(page, chip)
+    page.focus("#f_policy_number")
+
+    _click(page, chip)
+
+    assert _lit(page) == {"lines": [LOSS_LINE], "rows": []}
+    expect(page.locator("#pane-note")).to_have_text("")
+
+
+def test_a_field_citing_no_line_lights_its_row_and_says_so(
+    page: Page, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: AC-8 (a not found field has no line to light)
+    _open(page, live_url, seed_claim())
+
+    page.focus("#f_vehicle_make")
+
+    assert _lit(page) == {"lines": [], "rows": ["row-f_vehicle_make"]}
+    expect(page.locator("#pane-note")).to_have_text("Vehicle make cites no line")
+
+
+@pytest.mark.parametrize(("motion", "behavior"), [("reduce", "auto"), ("no-preference", "smooth")])
+def test_focus_scrolls_only_the_email_pane_and_honours_reduced_motion(
+    browser: Browser, live_url: str, seed_claim: SeedClaim, motion: str, behavior: str
+) -> None:
+    # covers: AC-8 (1) the pane scrolls to the first cited line, reduced motion honoured
+    context = browser.new_context(reduced_motion=motion)  # type: ignore[arg-type]
+    try:
+        page = context.new_page()
+        page.add_init_script(
+            """window.__scrolls = [];
+            const scrollTo = Element.prototype.scrollTo;
+            Element.prototype.scrollTo = function (options) {
+              window.__scrolls.push([this.className, options && options.behavior]);
+              return scrollTo.apply(this, arguments);
+            };"""
+        )
+        _open(page, live_url, seed_claim())
+
+        page.focus("#f_loss_date")
+
+        assert page.evaluate("() => window.__scrolls") == [["email", behavior]]
+        assert page.evaluate(ACTIVE_ID) == "f_loss_date"
+    finally:
+        context.close()
+
+
+def test_the_listeners_survive_a_boosted_swap(
+    page: Page, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: AC-8 (listeners sit on `document`, so a swapped body keeps them)
+    _open(page, live_url, seed_claim())
+    _click(page, "button.action[value=approve]")  # no name: a boosted 422 swap
+    expect(page.locator(".summary")).to_be_focused()
+
+    page.focus("#f_loss_date")
+    assert _lit(page) == {"lines": [LOSS_LINE], "rows": ["row-f_loss_date"]}
+    page.fill("#f_loss_time", "15:00")
+    expect(page.locator("#f_loss_time-changed")).to_be_visible()
+
+
+def test_without_review_js_the_review_still_approves(
+    page: Page, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: AC-8 ("Without review.js nothing breaks"; htmx still runs)
+    page.route("**/static/review.js", lambda route: route.abort())
+    _open(page, live_url, seed_claim())
+    page.fill("#reviewer_name", "Dana Reviewer")
+    page.fill("#f_vehicle_make", "Honda")
+
+    _click(page, "button.action[value=approve]")
+
+    expect(page.get_by_text("Approved by Dana Reviewer")).to_be_visible()
+    expect(page.get_by_text("Corrected by you")).to_have_count(1)
+
+
+def test_with_javascript_off_a_chip_click_still_lights_its_line(
+    browser: Browser, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: AC-3, AC-8 (the page works as plain HTML)
+    context = browser.new_context(java_script_enabled=False, reduced_motion="reduce")
+    try:
+        page = context.new_page()
+        _open(page, live_url, seed_claim())
+        assert page.evaluate("() => typeof window.htmx") == "undefined"
+
+        _click(page, f'#row-f_loss_date a.chip[href="#{LOSS_LINE}"]')
+
+        assert _lit(page) == {"lines": [LOSS_LINE], "rows": []}
+    finally:
+        context.close()
+
+
+def test_next_field_then_tab_lands_in_that_fields_box(
+    page: Page, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: AC-3 (the bar's link goes to the first field that needs attention)
+    _open(page, live_url, seed_claim())
+
+    _click(page, ".bar a.btn-link")
+    page.keyboard.press("Tab")
+
+    assert page.evaluate(ACTIVE_ID) == "f_reporter_contact"
+
+
+# --- "Changed by you" follows the typed value (AC-6, AC-8) -------------------------
+
+
+def test_changed_by_you_follows_the_typed_value_and_ignores_trailing_spaces(
+    page: Page, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: AC-6, AC-8
+    _open(page, live_url, seed_claim())
+    box = page.locator("#f_reporter_name")
+    marker = page.locator("#f_reporter_name-changed")
+    expect(marker).to_be_hidden()
+
+    box.fill("Ana Ruis")
+    expect(marker).to_be_visible()
+    expect(marker).to_contain_text("Changed by you")
+    expect(box).to_have_attribute(
+        "aria-describedby", "f_reporter_name-changed f_reporter_name-evidence"
+    )
+
+    box.fill("Ana Ruiz   ")
+    expect(marker).to_be_hidden()
+    expect(box).to_have_attribute("aria-describedby", "f_reporter_name-evidence")
+
+
+def test_changed_by_you_follows_a_choice_field(
+    page: Page, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: AC-6, AC-8 (selects fire `change`, not `input` alone)
+    _open(page, live_url, seed_claim())
+    choice = page.locator("#f_reporter_relationship")
+    marker = page.locator("#f_reporter_relationship-changed")
+
+    choice.select_option("agent")
+    expect(marker).to_be_visible()
+
+    choice.select_option("self")
+    expect(marker).to_be_hidden()
+
+
+# --- Enter sends nothing; a click on Approve does (AC-5) ----------------------------
+
+
+def test_enter_in_a_box_sends_nothing_and_a_click_on_approve_does(
+    page: Page, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: AC-5, AC-6
+    claim_id = seed_claim()
+    _open(page, live_url, claim_id)
+    sent: list[Request] = []
+    page.on("request", lambda r: sent.append(r) if "/static/" not in r.url else None)
+
+    page.fill("#reviewer_name", "Dana Reviewer")
+    page.press("#reviewer_name", "Enter")
+    page.fill("#f_vehicle_make", "Honda")
+    page.press("#f_vehicle_make", "Enter")
+    page.wait_for_timeout(500)  # proving an absence needs a pause
+    assert sent == []
+
+    with page.expect_response(lambda r: r.url.endswith(f"/claims/{claim_id}/approve")) as posted:
+        _click(page, "button.action[value=approve]")
+    assert posted.value.request.method == "POST"
+    expect(page.get_by_text("Corrected by you")).to_have_count(1)
+
+
+# --- where focus lands (AC-7, AC-9) ------------------------------------------------
+
+
+@pytest.mark.parametrize("path", ["/claims", "/claims/{id}"])
+def test_a_full_load_starts_at_the_top_with_the_skip_link_first(
+    page: Page, live_url: str, seed_claim: SeedClaim, path: str
+) -> None:
+    # covers: AC-9 (d77fe6d: the h1 autofocus applies to boosted swaps only)
+    page.goto(live_url + path.format(id=seed_claim()))
+
+    assert page.evaluate(ACTIVE_TAG) == "BODY"
+    assert page.evaluate("() => window.scrollY") == 0
+    page.keyboard.press("Tab")
+
+    expect(page.locator(":focus")).to_have_text("Skip to main content")
+
+
+def test_a_boosted_approve_focuses_the_h1_keeps_the_url_and_stores_no_history(
+    page: Page, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: AC-7
+    claim_id = seed_claim()
+    _open(page, live_url, claim_id)
+    page.fill("#reviewer_name", "Dana Reviewer")
+
+    _click(page, "button.action[value=approve]")
+
+    expect(page.locator("h1")).to_contain_text("Claim")
+    expect(page.get_by_text("Approved by Dana Reviewer")).to_be_visible()
+    expect(page.locator("h1.claim-title")).to_be_focused()
+    assert page.url == f"{live_url}/claims/{claim_id}"
+    stored = page.evaluate("() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]")
+    assert "htmx-history-cache" not in stored
+
+
+def test_a_boosted_reject_focuses_the_h1(page: Page, live_url: str, seed_claim: SeedClaim) -> None:
+    # covers: AC-4, AC-7
+    claim_id = seed_claim()
+    _open(page, live_url, claim_id)
+    page.fill("#reviewer_name", "Dana Reviewer")
+
+    _click(page, "details.reject > summary")
+    _click(page, "button.action[value=reject]")
+
+    expect(page.get_by_text(REJECTED_TITLE)).to_be_visible()
+    expect(page.locator("h1.claim-title")).to_be_focused()
+    assert page.url == f"{live_url}/claims/{claim_id}"
+
+
+def test_a_boosted_reject_with_no_name_focuses_the_error_summary(
+    page: Page, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: AC-4, AC-5, AC-7 (422: summary focused, disclosure open, typing kept)
+    _open(page, live_url, seed_claim())
+    page.fill("#f_vehicle_make", "Honda X")
+
+    _click(page, "details.reject > summary")
+    _click(page, "button.action[value=reject]")
+
+    expect(page.locator(".summary")).to_be_focused()
+    expect(page.locator(".summary a")).to_have_attribute("href", "#reviewer_name")
+    expect(page.locator("details.reject")).to_have_attribute("open", "")
+    expect(page.locator("#f_vehicle_make")).to_have_value("Honda X")
+
+
+def test_a_boosted_retry_saves_and_focuses_the_h1(
+    page: Page, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: AC-7 (Retry on an approved claim whose save never ran)
+    claim_id = seed_claim(approved=True)
+    _open(page, live_url, claim_id)
+
+    _click(page, "button.action")
+
+    expect(page.get_by_text("Claim version 1")).to_be_visible()
+    expect(page.locator("h1.claim-title")).to_be_focused()
+
+
+def test_the_pressed_button_says_it_is_busy_until_the_answer_comes(
+    page: Page, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: AC-7 (busy words, both actions disabled, the guard stays disabled)
+    claim_id = seed_claim()
+    _open(page, live_url, claim_id)
+    page.fill("#reviewer_name", "Dana Reviewer")
+    held: list[Any] = []
+    page.route(f"**/claims/{claim_id}/approve", lambda route: held.append(route))
+
+    _click(page, "button.action[value=approve]")
+    page.wait_for_function("() => document.querySelector('.review-form[data-busy]')")
+
+    expect(page.locator(".review-form")).to_have_attribute("data-busy", "approve")
+    expect(page.get_by_text("Approving…")).to_be_visible()
+    for button in page.locator("button.action").all():
+        expect(button).to_be_disabled()
+    expect(page.locator("button.guard")).to_be_disabled()
+
+    assert len(held) == 1
+    held[0].continue_()
+    expect(page.get_by_text("Approved by Dana Reviewer")).to_be_visible()
+
+
+# --- no sideways page scroll (AC-9) ------------------------------------------------
+
+
+@pytest.mark.parametrize("width", [375, 1280])
+@pytest.mark.parametrize("path", ["/claims", "/claims/{id}"])
+def test_no_sideways_page_scroll(
+    page: Page, live_url: str, seed_claim: SeedClaim, width: int, path: str
+) -> None:
+    # covers: AC-9
+    page.set_viewport_size({"width": width, "height": 800})
+
+    page.goto(live_url + path.format(id=seed_claim()))
+
+    scroll, client = page.evaluate(
+        "() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]"
+    )
+    assert scroll <= client
