@@ -64,6 +64,21 @@
     }
   });
 
+  // A same page link (a line chip, "Next field to check", an error summary
+  // link) lights its own target through `:target`, so the field lit by focus
+  // goes dark and its note is emptied: only the last thing used is lit.
+  document.addEventListener("click", function (event) {
+    var target = event.target;
+    if (!(target instanceof Element) || !target.closest('.review-form a[href^="#"]')) {
+      return;
+    }
+    clearHighlight();
+    var note = document.getElementById("pane-note");
+    if (note) {
+      note.textContent = "";
+    }
+  });
+
   // (2) "Changed by you" follows the typed value, and so does aria-describedby.
   function markChanged(event) {
     var input = event.target;
