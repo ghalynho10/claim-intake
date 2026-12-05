@@ -4,7 +4,7 @@
   <button type="submit" class="guard" disabled hidden aria-hidden="true"></button>
   <div class="bar">
     <div class="bar-row">
-      <h1 class="claim-title" tabindex="-1"{% if page.focus_heading %} autofocus{% endif %}>Claim <span class="mono">{{ page.header.short_id }}</span></h1>
+      <h1 class="claim-title" tabindex="-1"{% if page.focus_heading %}{% if swapped %} autofocus{% endif %}{% endif %}>Claim <span class="mono">{{ page.header.short_id }}</span></h1>
       <span class="badge {{ page.header.status_class }}">{{ page.header.status_text }}</span>
       <span class="muted">{{ page.attention_text }}</span>
       <span class="spacer"></span>

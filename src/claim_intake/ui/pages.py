@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from fastapi import Request
+from fastapi.responses import Response
 from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
@@ -42,6 +44,24 @@ templates = Jinja2Templates(
         lstrip_blocks=True,
     )
 )
+
+
+def render_page(request: Request, template: str, page: object, status_code: int) -> Response:
+    """Every page goes out through here, so the focus rule lives in one place.
+
+    After an htmx swap focus goes to the `h1` (AC-7); on a full page load it
+    starts at the top, so the skip link is the first Tab stop (AC-9). htmx
+    sends `HX-Request` on its own requests, on the GET it follows after a 303
+    and on a history restore, so `swapped` gives the `h1` its `autofocus` only
+    then. The error summary keeps `autofocus` on every load. The page differs
+    by that header, so `Vary` keeps a cache from serving one to the other."""
+    swapped = request.headers.get("HX-Request") == "true"
+    response = templates.TemplateResponse(
+        request, template, {"page": page, "swapped": swapped}, status_code=status_code
+    )
+    response.headers["Vary"] = "HX-Request"
+    return response
+
 
 APP_NAME = "Claim intake"
 QUEUE_URL = "/claims"

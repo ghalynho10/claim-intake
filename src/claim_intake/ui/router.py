@@ -37,8 +37,8 @@ from claim_intake.ui.pages import (
     claim_screen,
     claim_url,
     queue_page,
+    render_page,
     review_page,
-    templates,
 )
 
 logger = logging.getLogger(__name__)
@@ -79,7 +79,7 @@ def _render(
     page: object,
     status_code: int = status.HTTP_200_OK,
 ) -> Response:
-    return templates.TemplateResponse(request, template, {"page": page}, status_code=status_code)
+    return render_page(request, template, page, status_code)
 
 
 def _to_claim(claim_id: uuid.UUID) -> Response:

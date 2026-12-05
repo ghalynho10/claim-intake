@@ -25,7 +25,7 @@ from claim_intake.ui.pages import (
     NOT_FOUND_TITLE,
     MessagePage,
     message_page,
-    templates,
+    render_page,
 )
 
 
@@ -34,9 +34,7 @@ def is_page_path(path: str) -> bool:
 
 
 def _message(request: Request, page: MessagePage, status_code: int) -> Response:
-    return templates.TemplateResponse(
-        request, "message.html", {"page": page}, status_code=status_code
-    )
+    return render_page(request, "message.html", page, status_code)
 
 
 def _not_found_page(request: Request) -> Response:

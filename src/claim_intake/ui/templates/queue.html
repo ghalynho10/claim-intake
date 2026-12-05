@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block main %}
 <div class="page">
-  <h1 class="title" tabindex="-1" autofocus>Claims queue</h1>
+  <h1 class="title" tabindex="-1"{% if swapped %} autofocus{% endif %}>Claims queue</h1>
   {% for table in page.tables %}
   <section class="section" aria-labelledby="{{ table.id }}">
     <h2 class="section-title" id="{{ table.id }}">{{ table.title }} <span class="count">{{ table.count }}</span></h2>

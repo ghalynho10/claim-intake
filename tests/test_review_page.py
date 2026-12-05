@@ -302,19 +302,46 @@ def test_pages_boost_and_configure_htmx_without_inline_script(
     assert form["hx-disabled-elt"] == ".review-form button.action"
 
 
-def test_focus_goes_to_the_h1_or_to_the_error_summary(
-    no_graph_client: TestClient, db_session: Session
-) -> None:
-    claim_id = make_pending_claim(db_session)
-    _, page = _get(no_graph_client, claim_id)
-    [focused] = [(tag, a) for tag, a in page.all_attrs if "autofocus" in a]
-    assert focused[0] == "h1" and focused[1]["tabindex"] == "-1"
+HX = {"HX-Request": "true"}
 
-    refused = Page(
-        no_graph_client.post(f"/claims/{claim_id}/approve", data={"reviewer_name": ""}).text
+
+def _focus_targets(html: str) -> list[tuple[str, dict[str, str | None]]]:
+    return [(tag, a) for tag, a in Page(html).all_attrs if "autofocus" in a]
+
+
+@pytest.mark.parametrize("htmx", [False, True])
+def test_the_h1_takes_focus_only_after_a_swap_and_the_error_summary_always(
+    no_graph_client: TestClient, db_session: Session, htmx: bool
+) -> None:
+    """A full page load starts at the top, so the skip link is the first Tab
+    stop (AC-9); after a swap focus goes to the h1 (AC-7). htmx sends
+    `HX-Request` on its requests, on the GET it follows after a 303 and on a
+    history restore. The error summary takes focus on every load."""
+    headers = HX if htmx else {}
+    claim_id = make_pending_claim(db_session)
+    responses = {
+        "queue": no_graph_client.get("/claims", headers=headers),
+        "review": no_graph_client.get(f"/claims/{claim_id}", headers=headers),
+        "not found": no_graph_client.get(f"/claims/{uuid.uuid4()}", headers=headers),
+    }
+    refused = no_graph_client.post(
+        f"/claims/{claim_id}/approve", data={"reviewer_name": ""}, headers=headers
     )
-    [focused] = [(tag, a) for tag, a in refused.all_attrs if "autofocus" in a]
-    assert focused[1]["class"] == "summary" and focused[1]["tabindex"] == "-1"
+    _set_status(db_session, claim_id, ClaimStatus.EXTRACTING)
+    responses["claim bar"] = no_graph_client.get(f"/claims/{claim_id}", headers=headers)
+
+    for name, response in responses.items():
+        focused = _focus_targets(response.text)
+        if htmx:
+            assert [tag for tag, _ in focused] == ["h1"], name
+            assert focused[0][1]["tabindex"] == "-1", name
+        else:
+            assert focused == [], name
+        assert response.headers["vary"] == "HX-Request", name
+    assert refused.status_code == 422
+    [(_, summary)] = _focus_targets(refused.text)
+    assert summary["class"] == "summary" and summary["tabindex"] == "-1"
+    assert refused.headers["vary"] == "HX-Request"
 
 
 @pytest.fixture
@@ -332,18 +359,19 @@ def test_every_error_page_has_fixed_text_the_htmx_meta_and_one_focus_target(
 ) -> None:
     client = server_error_client
     claim_id = make_pending_claim(db_session)
-    not_found = client.get(f"/claims/{uuid.uuid4()}")
-    unknown_path = client.get("/claims/x/y/z")
-    wrong_method = client.delete(f"/claims/{claim_id}")
-    refused = client.post(f"/claims/{claim_id}/approve", data={"reviewer_name": ""})
+    # As htmx sends them, so each page names its one focus target after a swap.
+    not_found = client.get(f"/claims/{uuid.uuid4()}", headers=HX)
+    unknown_path = client.get("/claims/x/y/z", headers=HX)
+    wrong_method = client.delete(f"/claims/{claim_id}", headers=HX)
+    refused = client.post(f"/claims/{claim_id}/approve", data={"reviewer_name": ""}, headers=HX)
     _set_status(db_session, claim_id, ClaimStatus.SAVED)
-    conflict = client.post(f"/claims/{claim_id}/reject", data={"reviewer_name": "Dana"})
+    conflict = client.post(f"/claims/{claim_id}/reject", data={"reviewer_name": "Dana"}, headers=HX)
 
     def broken(*args: object, **kwargs: object) -> None:
         raise RuntimeError("Ana Ruiz secret value")
 
     monkeypatch.setattr("claim_intake.ui.router.read_review", broken)
-    crashed = client.get(f"/claims/{claim_id}")
+    crashed = client.get(f"/claims/{claim_id}", headers=HX)
 
     expected = [
         (not_found, 404),

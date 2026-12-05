@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block main %}
 <div class="message">
-  <h1 class="message-title" tabindex="-1" autofocus>{{ page.heading }}</h1>
+  <h1 class="message-title" tabindex="-1"{% if swapped %} autofocus{% endif %}>{{ page.heading }}</h1>
   <p class="muted">{{ page.text }}</p>
   <div class="actions-row">
     {% if page.has_claim %}
