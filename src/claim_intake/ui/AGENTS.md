@@ -1,14 +1,14 @@
 # claim_intake.ui
 
-The review pages (spec 0005). Deliberately plain; feature 7 redesigns them.
+The review pages: the claims queue, the review screen, reject, and a screen for every claim status and error (specs 0005 and 0007).
 
 ## Layout
 
-`router.py` holds the three HTML routes under `/claims`: `GET /claims/{id}`, `POST /claims/{id}/approve` and `POST /claims/{id}/save` (Retry).
+`router.py` holds the HTML routes: `GET /claims` (the queue; `GET /` redirects to it), `GET /claims/{id}`, `POST /claims/{id}/approve`, `/reject` and `/save` (Retry). A `GET` of an action path answers 303 to the claim page.
 
-`forms.py` parses the review form into typed values or a list of boxes in error. `pages.py` builds the template environment and holds the fixed page text. `errors.py` maps `ReviewClaimNotFound` (404) and `NotPendingReview` (409) to HTML pages.
+`forms.py` parses the review and reject forms into typed values or a list of boxes in error. `labels.py` holds `FIELD_LABELS` and `FIELD_GROUPS`, the one label table for the pages and the 422 messages. `pages.py` builds the template environment, the view models and the fixed page text. `errors.py` maps `ReviewClaimNotFound` (404), `NotPendingReview` (409), any unexpected error (500) and Starlette's own 404 and 405 on page paths to HTML pages. The queue query is `db/queue.py`.
 
-`templates/` holds the Jinja2 templates. `static/` holds `review.css`, the vendored `htmx.min.js` and `htmx.version.txt` (its version, SHA 256, source and license), served at `/static`.
+`templates/` holds the Jinja2 templates. `static/` holds `review.css`, `review.js`, the vendored `htmx.min.js` and `htmx.version.txt` (its version, SHA 256, source and license), served at `/static`.
 
 ## Conventions
 
@@ -22,7 +22,15 @@ Claim text is untrusted. Keep autoescape on for every template, never use `|safe
 
 Keep the focus outline at 3:1 or more against the white page; `tests/test_review_css.py` pins the ratio.
 
-`htmx.min.js` is unused until feature 7 adds `hx-` attributes. When you replace it, update `htmx.version.txt` with the new version and SHA 256.
+Templates hold no logic: a test allows only a short list of Jinja node types, so anything computed (a comparison, a filter, a join) belongs in a view model in `pages.py`. Every colour, length, duration and z index in `review.css` is a custom property in its one `:root` block; a test fails on any literal outside it.
+
+Every page works with no JavaScript. `hx-boost` and `review.js` only improve it, so a boosted link or form keeps its real `href`, `action` and `method`. Pages render through one helper that sets `autofocus` on the h1 only when the request carries `HX-Request` and sends `Vary: HX-Request`, so the skip link stays the first Tab stop on a full load. `review.js` and the CSS share a class and `data-` contract (`.row` with `data-cites` and `data-note`, `.line`, `#pane-note`, `data-model`, `.review-form[data-busy]`, `.action`, `.guard`); rename one only with the other.
+
+Enter in a text box must send nothing: the review form's first submit button is a hidden, disabled `.guard`, and the busy state disables only `.action` buttons. Reject runs the same checks in order, 404, 409, then 422, and commits before the thread resumes.
+
+Browser tests (`tests/test_review_browser.py`, marker `e2e`) drive the pages in Chromium; see the root commands.
+
+When you replace `htmx.min.js`, update `htmx.version.txt` with the new version and SHA 256.
 
 Form bodies need `python-multipart`; templates use `jinja2`. Both are pinned by `uv.lock`.
 

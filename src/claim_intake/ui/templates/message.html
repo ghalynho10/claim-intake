@@ -1,9 +1,15 @@
 {% extends "base.html" %}
-{% block title %}{{ title }}{% endblock %}
 {% block main %}
-<h1>{{ title }}</h1>
-<p>{{ text }}</p>
-{% if claim_id %}
-<p><a href="/claims/{{ claim_id }}">Open the claim to see where it stands</a></p>
-{% endif %}
+<div class="message">
+  <h1 class="message-title" tabindex="-1"{% if swapped %} autofocus{% endif %}>{{ page.heading }}</h1>
+  <p class="muted">{{ page.text }}</p>
+  <div class="actions-row">
+    {% if page.has_claim %}
+    <a class="btn btn-primary" href="{{ page.claim_url }}">Open the claim</a>
+    <a class="btn btn-secondary" href="/claims">Back to the claims queue</a>
+    {% else %}
+    <a class="btn btn-primary" href="/claims">Go to the claims queue</a>
+    {% endif %}
+  </div>
+</div>
 {% endblock %}

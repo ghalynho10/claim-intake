@@ -71,10 +71,15 @@ class CitationView:
 
 @dataclass(frozen=True)
 class FieldView:
+    """One field as read back. `proposed_value` is what the model read and
+    `review_status` what the reviewer did, so a page can show a correction."""
+
     name: FieldName
     evidence_status: EvidenceStatus
     value: str | None
     citations: list[CitationView]
+    proposed_value: str | None
+    review_status: ReviewStatus
 
 
 @dataclass(frozen=True)
@@ -281,5 +286,14 @@ def read_claim(session: Session, claim_id: uuid.UUID) -> ClaimView:
             )
             for c in citations.get(row.id, [])
         ]
-        fields.append(FieldView(name, row.evidence_status, row.value, views))
+        fields.append(
+            FieldView(
+                name,
+                row.evidence_status,
+                row.value,
+                views,
+                proposed_value=row.proposed_value,
+                review_status=row.review_status,
+            )
+        )
     return ClaimView(claim.id, claim.status, claim.version, fields)

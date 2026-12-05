@@ -16,6 +16,7 @@ from claim_intake.db.states import ClaimStatus, WriteStatus
 from claim_intake.graph.flow import thread_config
 from claim_intake.llm.fake import scripted_reply
 from claim_intake.payload import payload_hash
+from claim_intake.ui.pages import NOT_FOUND_TEXT
 from conftest import Intake, IntakeFactory, LogCollector
 from intake_helpers import dev_packet, packet_body, packet_lines
 from review_helpers import (
@@ -243,7 +244,7 @@ def test_an_unknown_or_malformed_id_is_404(
         else no_graph_client.post(url, data={"reviewer_name": "Dana"})
     )
     assert response.status_code == 404
-    assert "There is no claim with this id." in response.text
+    assert NOT_FOUND_TEXT in response.text
     # covers: AC-1, no claim data: no field inputs and no document lines.
     assert 'id="f_' not in response.text
     assert 'id="line-' not in response.text

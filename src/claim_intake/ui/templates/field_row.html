@@ -1,0 +1,42 @@
+<div class="row" id="{{ row.row_id }}" data-cites="{{ row.cites }}" data-note="{{ row.note }}">
+  <label class="c-label" for="{{ row.input_id }}">{{ row.label }}</label>
+  <div class="c-value">
+    {% if row.is_select %}
+    <select id="{{ row.input_id }}" name="{{ row.input_id }}" class="input" data-model="{{ row.model_value }}" aria-describedby="{{ row.describedby }}"{% if row.has_error %} aria-invalid="true"{% endif %}>
+      {% for option in row.options %}
+      <option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
+      {% endfor %}
+    </select>
+    {% else %}
+    <input type="text" id="{{ row.input_id }}" name="{{ row.input_id }}" class="input" autocomplete="off" value="{{ row.value }}" data-model="{{ row.model_value }}" aria-describedby="{{ row.describedby }}"{% if row.has_error %} aria-invalid="true"{% endif %}>
+    {% endif %}
+    <p class="changed-note" id="{{ row.changed_id }}"{% if not row.changed %} hidden{% endif %}><span class="changed">Changed by you</span> <span class="model-read">{{ row.model_text }}</span></p>
+    {% if row.has_error %}
+    <p class="error-text" id="{{ row.input_id }}-error"><span class="sr-only">Error: </span>{{ row.error }}</p>
+    {% endif %}
+  </div>
+  <div class="c-ev">
+    <span class="badge {{ row.evidence_class }}" id="{{ row.evidence_id }}">{{ row.evidence_text }}</span>
+    {% if row.has_next %}
+    <a class="next-link" href="{{ row.next_href }}" hx-boost="false">Next field to check<span class="sr-only">: {{ row.next_label }}</span></a>
+    {% endif %}
+  </div>
+  <div class="c-lines">
+    {% for chip in row.chips %}
+    <a class="chip" href="{{ chip.href }}" hx-boost="false" aria-label="{{ chip.aria }}">{{ chip.label }}</a>
+    {% endfor %}
+    {% if not row.has_lines %}
+    <span class="none">None</span>
+    {% endif %}
+  </div>
+  {% if row.has_lines %}
+  <details class="cite-details">
+    <summary>{{ row.cite_summary }}</summary>
+    <ol class="cited" aria-label="Cited lines">
+      {% for line in row.cited %}
+      <li class="cited-row"><span class="line-n">{{ line.number }}</span><span class="line-text">{{ line.text }}</span></li>
+      {% endfor %}
+    </ol>
+  </details>
+  {% endif %}
+</div>

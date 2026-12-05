@@ -2,8 +2,9 @@
 
 The pause has its own node, so resuming re runs only that node and never the
 paid extraction. A failed claim skips `review`, so it leaves no paused thread.
-The database is the source of truth: the approval is committed before the
-graph resumes, and `save` reads the decision from the database by claim id.
+The database is the source of truth: the decision (approve or reject) is
+committed before the graph resumes, and `save` reads the decision from the
+database by claim id, so after a reject it finds nothing to save.
 """
 
 import logging
@@ -75,7 +76,7 @@ def build_graph(deps: GraphDeps, checkpointer: BaseCheckpointSaver[str]) -> Inta
     return builder.compile(checkpointer=checkpointer)
 
 
-def resume_after_approval(
+def resume_after_decision(
     graph: IntakeGraph | None,
     sessions: sessionmaker[Session],
     client: ClaimsSystemClient,
@@ -83,10 +84,12 @@ def resume_after_approval(
 ) -> None:
     """Resume the paused thread, or run the same save directly (spec 0005, step 3).
 
-    Called only after the approval has committed, so whatever fails here, the
-    decision is already stored. With no graph, no thread paused at `review`, or
-    an error reading or resuming the thread, the save function runs directly;
-    a second call after a save that already committed is a no op.
+    Called only after the decision has committed, so whatever fails here, the
+    decision is already stored. After an approval the save writes the record;
+    after a reject it finds no approved decision and writes nothing, and the
+    thread ends (spec 0007, AC-4). With no graph, no thread paused at
+    `review`, or an error reading or resuming the thread, the save function
+    runs directly; a second call after a save that already committed is a no op.
     """
     if graph is None:
         log_event(logger, "review.resume_fallback", reason="no_graph", error_type=None)

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block main %}
+{% include "claim_bar.html" %}
+<div class="layout">
+  {% include "email_pane.html" %}
+  <div class="waiting" role="status">
+    <h2 class="message-title">{{ page.message_title }}</h2>
+    <p class="muted">{{ page.message_text }}</p>
+    <div class="actions-row">
+      {% if page.has_check_again %}
+      <a class="btn btn-link" href="{{ page.header.url }}">Check again</a>
+      {% endif %}
+      <a class="btn btn-secondary" href="/claims">Back to the claims queue</a>
+    </div>
+  </div>
+</div>
+{% endblock %}

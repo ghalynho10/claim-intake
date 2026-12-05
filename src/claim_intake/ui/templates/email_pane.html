@@ -1,0 +1,17 @@
+<section class="email-pane" aria-labelledby="document-title">
+  <div class="pane-head">
+    <h2 class="pane-title" id="document-title">Email</h2>
+    <p class="pane-note" id="pane-note" aria-live="polite"></p>
+  </div>
+  {% if page.has_lines %}
+  <div class="email" role="region" tabindex="0" aria-labelledby="document-title">
+    <ol class="email-lines">
+      {% for line in page.lines %}
+      <li class="line" id="{{ line.id }}"><span class="line-n" aria-hidden="true">{{ line.number }}</span><span class="line-text">{{ line.text }}</span>{% if line.has_cited_by %}<span class="cite-tag">{{ line.cited_by }}</span>{% endif %}</li>
+      {% endfor %}
+    </ol>
+  </div>
+  {% else %}
+  <p class="muted">The document has no lines.</p>
+  {% endif %}
+</section>

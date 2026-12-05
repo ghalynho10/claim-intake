@@ -2,7 +2,8 @@
 
 It collects what the acceptance criteria check: the page language, landmarks,
 the document lines, each form control with its value and label, the error
-summary links, and every element's text by id.
+summary links, buttons in tree order, links, scripts and meta tags, and every
+element's text and attributes by id.
 """
 
 from dataclasses import dataclass, field
@@ -20,6 +21,16 @@ class Control:
     options: list[str] = field(default_factory=list)
 
 
+@dataclass
+class Element:
+    tag: str
+    attrs: dict[str, str | None]
+    text: str = ""
+
+    def classes(self) -> list[str]:
+        return (self.attrs.get("class") or "").split()
+
+
 class Page(HTMLParser):
     def __init__(self, html: str) -> None:
         super().__init__(convert_charrefs=True)
@@ -30,12 +41,19 @@ class Page(HTMLParser):
         self.label_for: dict[str, str] = {}
         self.summary_links: list[tuple[str, str]] = []
         self.text_by_id: dict[str, str] = {}
-        self.scripts = 0
+        self.attrs_by_id: dict[str, dict[str, str | None]] = {}
+        self.scripts: list[dict[str, str | None]] = []
+        self.metas: list[dict[str, str | None]] = []
+        self.buttons: list[Element] = []
+        self.links: list[Element] = []
+        self.forms: list[dict[str, str | None]] = []
+        self.all_attrs: list[tuple[str, dict[str, str | None]]] = []
         self._stack: list[tuple[str, dict[str, str | None]]] = []
         self._select: Control | None = None
         self._option_value: str | None = None
         self._option_selected = False
         self._buffers: dict[int, list[str]] = {}
+        self._open: dict[int, Element] = {}
         self.feed(html)
         self.close()
 
@@ -47,12 +65,19 @@ class Page(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs_list: list[tuple[str, str | None]]) -> None:
         attrs = dict(attrs_list)
+        self.all_attrs.append((tag, attrs))
+        if attrs.get("id"):
+            self.attrs_by_id[attrs["id"] or ""] = attrs
         if tag == "html":
             self.lang = attrs.get("lang")
         if tag == "main":
             self.mains += 1
         if tag == "script":
-            self.scripts += 1
+            self.scripts.append(attrs)
+        if tag == "meta":
+            self.metas.append(attrs)
+        if tag == "form":
+            self.forms.append(attrs)
         if tag == "input" and attrs.get("id"):
             self.controls[attrs["id"] or ""] = Control(
                 tag, attrs.get("name"), attrs.get("value") or "", attrs
@@ -67,6 +92,10 @@ class Page(HTMLParser):
             return
         self._stack.append((tag, attrs))
         self._buffers[len(self._stack)] = []
+        if tag in ("button", "a"):
+            element = Element(tag, attrs)
+            (self.buttons if tag == "button" else self.links).append(element)
+            self._open[len(self._stack)] = element
 
     def handle_endtag(self, tag: str) -> None:
         if tag in VOID or not self._stack:
@@ -74,11 +103,14 @@ class Page(HTMLParser):
         depth = len(self._stack)
         open_tag, attrs = self._stack.pop()
         text = " ".join("".join(self._buffers.pop(depth, [])).split())
-        if open_tag == "li" and self._in("ol", "lines"):
+        if depth in self._open:
+            self._open.pop(depth).text = text
+        is_line = open_tag == "span" and "line-text" in (attrs.get("class") or "").split()
+        if is_line and self._in("ol", "email-lines"):
             self.lines.append(text)
         if open_tag == "label" and attrs.get("for"):
             self.label_for[attrs["for"] or ""] = text
-        if open_tag == "a" and self._in("div", "error-summary"):
+        if open_tag == "a" and self._in("div", "summary"):
             self.summary_links.append(((attrs.get("href") or ""), text))
         if open_tag == "option" and self._select is not None:
             assert self._option_value is not None

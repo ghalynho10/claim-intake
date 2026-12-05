@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block main %}
+<div class="page">
+  <h1 class="title" tabindex="-1"{% if swapped %} autofocus{% endif %}>Claims queue</h1>
+  {% for table in page.tables %}
+  <section class="section" aria-labelledby="{{ table.id }}">
+    <h2 class="section-title" id="{{ table.id }}">{{ table.title }} <span class="count">{{ table.count }}</span></h2>
+    {% if table.has_rows %}
+    <div class="table-box" role="region" tabindex="0" aria-labelledby="{{ table.id }}">
+      <table>
+        <caption class="sr-only">{{ table.title }}</caption>
+        <thead>
+          <tr>
+            <th scope="col" class="col-claim">Claim</th>
+            <th scope="col" class="col-time">Received (UTC)</th>
+            <th scope="col">Reporter</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="col-attention">Need attention</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in table.rows %}
+          <tr>
+            <td><a class="claim-link" href="{{ row.href }}"><span class="sr-only">Claim </span>{{ row.short_id }}</a></td>
+            <td class="time"><time datetime="{{ row.received.iso }}">{{ row.received.text }}</time></td>
+            <td{% if not row.reporter_given %} class="quiet"{% endif %}>{{ row.reporter }}</td>
+            <td><span class="status {{ row.status_class }}">{{ row.status_text }}</span></td>
+            <td class="{{ row.attention_class }}">{{ row.attention_text }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if table.has_more %}
+    <p class="more">{{ table.more_text }}</p>
+    {% endif %}
+    {% else %}
+    <div class="empty">
+      <p class="empty-title">{{ table.empty_title }}</p>
+      <p class="empty-text">{{ table.empty_text }}</p>
+    </div>
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

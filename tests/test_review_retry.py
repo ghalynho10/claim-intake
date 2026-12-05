@@ -19,7 +19,7 @@ from claim_intake.db.states import ClaimStatus, WriteStatus
 from claim_intake.fields import FieldName
 from claim_intake.graph.flow import thread_config
 from claim_intake.llm.fake import scripted_reply
-from claim_intake.ui.pages import SAVE_NOT_FINISHED
+from claim_intake.ui.pages import SAVE_NOT_FINISHED, SAVED_TITLE
 from conftest import Intake, IntakeFactory, LogCollector
 from intake_helpers import dev_packet, packet_body, packet_lines
 from page_parser import Page
@@ -167,7 +167,7 @@ def test_retry_writes_the_stored_payload_once_even_after_a_field_edit(
     assert client.write_calls == 2
 
     saved_page = app.client.get(f"/claims/{claim_id}").text
-    assert "Saved record" in saved_page
+    assert SAVED_TITLE in saved_page
     assert "Edited After Approval" not in saved_page
 
     # A second Retry on a saved claim writes nothing more.
