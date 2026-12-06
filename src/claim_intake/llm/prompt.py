@@ -10,15 +10,18 @@ import hashlib
 
 from claim_intake.fields import FieldName
 
-PROMPT_LABEL = "intake-v1"
+PROMPT_LABEL = "intake-v2"
 
 _MEANINGS: dict[FieldName, str] = {
     FieldName.POLICY_NUMBER: "the insurance policy number, one alphanumeric token",
     FieldName.REPORTER_NAME: "the full name of the person reporting the claim",
     FieldName.REPORTER_CONTACT: "the phone number where the reporter can be reached",
     FieldName.REPORTER_RELATIONSHIP: (
-        'the word that completes "the reporter is the policyholder\'s ___": '
-        "self, spouse, parent, child or agent (self when the reporter is the policyholder)"
+        "what the reporter is to the policyholder, as the word that completes "
+        '"the reporter is the policyholder\'s ___": '
+        "self, spouse, parent, child or agent (self when the reporter is the policyholder). "
+        "When the document states it the other way round, as what the policyholder is "
+        "to the reporter, reverse it: parent becomes child and child becomes parent"
     ),
     FieldName.LOSS_DATE: "the date the loss happened",
     FieldName.LOSS_TIME: "the time the loss happened",

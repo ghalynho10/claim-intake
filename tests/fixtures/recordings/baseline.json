@@ -152,7 +152,7 @@
         "policy_number": "correct",
         "reporter_name": "correct",
         "reporter_contact": "correct",
-        "reporter_relationship": "wrong_value",
+        "reporter_relationship": "correct",
         "loss_date": "correct",
         "loss_time": "correct",
         "loss_location": "correct",
@@ -368,7 +368,7 @@
         "policy_number": "correct",
         "reporter_name": "correct",
         "reporter_contact": "correct",
-        "reporter_relationship": "wrong_value",
+        "reporter_relationship": "correct",
         "loss_date": "correct",
         "loss_time": "correct",
         "loss_location": "correct",
@@ -512,8 +512,8 @@
       "drops": {}
     },
     "reporter_relationship": {
-      "correct": 18,
-      "wrong_value": 2,
+      "correct": 20,
+      "wrong_value": 0,
       "missed": 0,
       "false_find": 0,
       "found_with_valid_citation": 16,

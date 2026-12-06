@@ -1,17 +1,17 @@
 {
   "packet_id": "pkt-001",
-  "request_fingerprint": "44366d6680bba1dfab423a51a1de17f1d2f43fe01088ed336078fb2125f23260",
-  "prompt_label": "intake-v1",
-  "prompt_hash": "201b3d72a346",
+  "request_fingerprint": "210adbcd2cdef8b11fbef2508930a668c7c5323e0e40e02cbef475aea4c6ba2f",
+  "prompt_label": "intake-v2",
+  "prompt_hash": "cb6a767837cf",
   "model": "claude-sonnet-5-5",
   "effort": "medium",
   "max_tokens": 2000,
   "max_attempts": 2,
-  "recorded_on": "2026-12-03",
+  "recorded_on": "2026-12-05",
   "attempts": 1,
   "outcome": "succeeded",
   "raw_reply": {
-    "id": "msg_011ChfWriNN7FakSSPzUmYH8",
+    "id": "msg_011Chjj851QQCAfLsaB2zoQ9",
     "container": null,
     "content": [
       {
@@ -22,12 +22,12 @@
       {
         "citations": [
           {
-            "cited_text": "From: Tariq Whitfield <sw8698@example.com>",
+            "cited_text": "Tariq Whitfield",
             "document_index": 0,
             "document_title": null,
-            "end_block_index": 1,
+            "end_block_index": 21,
             "file_id": null,
-            "start_block_index": 0,
+            "start_block_index": 20,
             "type": "content_block_location"
           }
         ],
@@ -335,7 +335,7 @@
       "cache_creation_input_tokens": 0,
       "cache_read_input_tokens": 0,
       "inference_geo": "global",
-      "input_tokens": 2074,
+      "input_tokens": 2130,
       "output_tokens": 535,
       "output_tokens_details": {
         "thinking_tokens": 0
