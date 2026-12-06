@@ -72,7 +72,7 @@ def test_three_perfect_recordings_score_and_match_their_baseline(
     assert _score(packets, tmp_path) == 0
 
     out = capsys.readouterr().out
-    assert f"scoring version {SCORING_VERSION} · prompt intake-v1" in out
+    assert f"scoring version {SCORING_VERSION} · prompt intake-v2" in out
     assert "scored 3/3, failed 0" in out
     assert "baseline: equal" in out
     row = next(line for line in out.splitlines() if line.startswith("loss_date "))
