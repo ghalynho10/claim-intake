@@ -17,8 +17,10 @@ from claim_intake.db.states import ClaimStatus, EvidenceStatus
 from claim_intake.fields import FieldName
 
 # Every evidence status a reviewer should look at. Defined once: the queue's
-# count uses it in SQL and the review bar imports it, so feature 9 changes
-# this one place. `evidence_status` is not nullable, so no NULL case exists.
+# count uses it in SQL and the review bar imports it. Feature 9 (spec 0008)
+# did not change it: a value demoted for missing evidence is stored `absent`,
+# so it already counts, and a "Check by hand" flag on a found field does not.
+# `evidence_status` is not nullable, so no NULL case exists.
 NEEDS_ATTENTION: frozenset[EvidenceStatus] = frozenset(
     status for status in EvidenceStatus if status is not EvidenceStatus.FOUND
 )

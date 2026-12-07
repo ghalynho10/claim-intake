@@ -146,7 +146,8 @@ def approve(
         if view.status != ClaimStatus.PENDING_REVIEW:
             raise NotPendingReview(cid)
         found = {f.name for f in view.fields if f.evidence_status == EvidenceStatus.FOUND}
-        form = parse_review_form(items, found)
+        current = {f.name: (f.value or "").strip() for f in view.fields}
+        form = parse_review_form(items, found, current)
         if isinstance(form, FormRejected):
             # The page shows the reviewer's typed values again so no edit is
             # lost; the messages and the summary name the boxes only.
@@ -154,8 +155,13 @@ def approve(
             return _render(request, "review.html", page, status.HTTP_422_UNPROCESSABLE_CONTENT)
 
         with sessions.begin() as session:
-            approval = approve_claim(session, cid, form.reviewer_name, form.values)
-        log_event(logger, "review.approved", corrected=len(approval.corrected))
+            approval = approve_claim(session, cid, form.reviewer_name, form.values, form.rejected)
+        log_event(
+            logger,
+            "review.approved",
+            corrected=len(approval.corrected),
+            rejected=len(approval.rejected),
+        )
         resume_after_decision(graph, sessions, claims_system, cid)
     return _to_claim(cid)
 

@@ -11,7 +11,9 @@ from claim_intake.llm.fake import Cite, ScriptedLine, reply_content, scripted_re
 from claim_intake.llm.parse import Drop, ParsedReply, Span, parse_reply
 from intake_helpers import spike_fixture
 
-UNITS = [f"Line {i} of the document." for i in range(10)]
+# Every unit names the make the tests cite, so a cited "Kia" passes the
+# containment check (spec 0008) and these tests stay about citations.
+UNITS = [f"Line {i} of the Kia document." for i in range(10)]
 
 
 def _all_absent_except(**lines: ScriptedLine) -> list[ScriptedLine]:

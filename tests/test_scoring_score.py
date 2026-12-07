@@ -6,6 +6,7 @@ No database, no key, no model: real dev packets, replies built with
 
 import json
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -54,9 +55,26 @@ def _units(packet: Packet) -> list[str]:
     return split_units("\n".join(packet.documents[0].lines))
 
 
-def _cited(packet: Packet, field: str, value: str) -> ScriptedLine:
-    """A value for `field` with one valid citation (on the first unit)."""
-    return ScriptedLine(field, value, [Cite(0, 1, _units(packet)[0])])
+def _false_find(packet: Packet, field: str) -> ScriptedLine:
+    """A value for `field` with one valid citation on the first unit.
+
+    The value is that unit's own text, so it passes the containment check
+    (spec 0008) and is found, whatever the document says about `field`.
+    """
+    first = _units(packet)[0]
+    return ScriptedLine(field, first.strip(), [Cite(0, 1, first)])
+
+
+def _wrong_location(packet: Packet) -> list[ScriptedLine]:
+    """The perfect lines with `loss_location` cut short by one character.
+
+    The cut value is still inside the text its citation quotes, so it stays
+    found (spec 0008) and scores `wrong_value`, not `missed`.
+    """
+    lines = packet_lines(packet)
+    right = next(ln.value for ln in lines if ln.name == "loss_location")
+    assert right is not None
+    return with_value(lines, "loss_location", right.strip()[:-1])
 
 
 # --- AC-1: the happy path ---------------------------------------------------------
@@ -225,6 +243,81 @@ def test_a_repeated_field_counts_its_drops_but_not_as_a_citation_failure() -> No
     assert (at.missed, at.found_with_valid_citation, at.absent_all_citations_dropped) == (1, 0, 0)
 
 
+def _demoted(packet: Packet, field: str, *extra: Cite) -> list[ScriptedLine]:
+    """The perfect lines with `field` cited on a unit that does not hold its value."""
+    lines = packet_lines(packet)
+    value = next(ln.value for ln in lines if ln.name == field)
+    assert value is not None
+    units = _units(packet)
+    squeezed = "".join(value.split()).lower()
+    other = next(i for i, u in enumerate(units) if squeezed not in "".join(u.split()).lower())
+    cite = Cite(other, other + 1, units[other])
+    return [replace(ln, cites=[*extra, cite]) if ln.name == field else ln for ln in lines]
+
+
+def test_a_value_not_in_its_citation_is_counted_per_field_and_not_as_dropped() -> None:
+    """covers: spec 0008 AC-10. The drop lands in the field's drops; the field is missed."""
+    [packet] = dev_packets(1)
+    lines = _demoted(packet, "loss_location")
+    counts = tally([score_packet(packet, recording(packet, scoring_settings(), lines=lines))])
+
+    at = counts.field_counts[F.LOSS_LOCATION]
+    assert at.drops == {"value_not_in_citation": 1}
+    assert (at.missed, at.found_with_valid_citation, at.absent_all_citations_dropped) == (1, 0, 0)
+
+
+def test_a_failed_citation_beside_a_demoted_one_is_not_all_citations_dropped() -> None:
+    """covers: spec 0008 AC-10. One citation failed its check and one passed but did
+    not hold the value: the citations did not all drop, so the field is not counted
+    as `absent_all_citations_dropped`."""
+    [packet] = dev_packets(1)
+    lines = _demoted(packet, "loss_location", Cite(3, 4, "not this text"))
+    counts = tally([score_packet(packet, recording(packet, scoring_settings(), lines=lines))])
+
+    at = counts.field_counts[F.LOSS_LOCATION]
+    assert at.drops == {"text_mismatch": 1, "value_not_in_citation": 1}
+    assert (at.missed, at.absent_all_citations_dropped) == (1, 0)
+
+
+def test_a_new_value_not_in_citation_drop_fails_the_exact_gate(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """covers: spec 0008 AC-10. The drop is in the compared baseline, so one more fails."""
+    packets = dev_packets(2)
+    p1, _ = packets
+    settings = scoring_settings()
+    write_perfect(tmp_path, packets, settings)
+    _score(packets, tmp_path, update=True)
+    capsys.readouterr()
+    write_recording(tmp_path, recording(p1, settings, lines=_demoted(p1, "loss_location")))
+
+    assert _score(packets, tmp_path) == 1
+    out = capsys.readouterr().out
+    assert "  loss_location.drops.value_not_in_citation: 0 -> 1" in out
+    assert "  pkt-001 loss_location: correct -> missed" in out
+
+
+def test_the_committed_recordings_score_equal_to_the_committed_baseline(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """covers: spec 0008 AC-10. The 20 dev recordings still score with the baseline
+    unchanged, under default settings (never the environment), like CI."""
+    packets = dev_packets(20)
+    assert _score(packets, command.RECORDINGS) == 0
+    out = capsys.readouterr().out
+    assert "scored 20/20, failed 0" in out
+    assert "baseline: equal" in out
+    assert "value_not_in_citation" not in out
+    committed = read_baseline(command.RECORDINGS)
+    assert committed is not None and committed.scoring_version == SCORING_VERSION
+
+
+def test_the_scoring_version_marks_the_spec_0008_counting_rule() -> None:
+    """covers: spec 0008 AC-10. The tally's `absent_all_citations_dropped` rule
+    changed, so reports under the old and new rule never compare as equal."""
+    assert SCORING_VERSION == 2
+
+
 def test_the_report_shows_drops_by_reason_and_unattributed(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -264,11 +357,8 @@ def test_no_output_carries_a_claim_value(
     # Then a run with misses and false finds, so the diff lists them.
     p1, p2, _ = packets
     write_recording(tmp_path, recording(p1, settings, raw=_integrity_reply(p1)))
-    wrong = with_value(packet_lines(p2), "loss_location", "Nowhere Street 9")
-    wrong = [
-        _cited(p2, "injuries_who", "Ada Lovelace") if ln.name == "injuries_who" else ln
-        for ln in wrong
-    ]
+    false_find = _false_find(p2, "injuries_who")
+    wrong = [false_find if ln.name == "injuries_who" else ln for ln in _wrong_location(p2)]
     write_recording(tmp_path, recording(p2, settings, lines=wrong))
     assert _score(packets, tmp_path) == 1
     # And the stale path.
@@ -277,9 +367,12 @@ def test_no_output_carries_a_claim_value(
     captured = capsys.readouterr()
     output = captured.out + captured.err
     assert "baseline: differs" in output
-    leaked = sorted(
-        v for v in _values(packets) | {"Nowhere Street 9", "Ada Lovelace", "Kia Rio"} if v in output
-    )
+    assert "  pkt-002 loss_location: correct -> wrong_value" in output
+    assert "  pkt-002 injuries_who: correct -> false_find" in output
+    scripted = {
+        ln.value for ln in wrong if ln.name in ("loss_location", "injuries_who") and ln.value
+    }
+    leaked = sorted(v for v in _values(packets) | scripted | {"Kia Rio"} if v in output)
     assert leaked == []
 
 
@@ -460,15 +553,12 @@ def test_two_packets_trading_labels_fail_with_equal_counts(
     p1, p2 = packets
     settings = scoring_settings()
 
-    def wrong(packet: Packet) -> list[ScriptedLine]:
-        return with_value(packet_lines(packet), "loss_location", "Nowhere Street 9")
-
-    write_recording(tmp_path, recording(p1, settings, lines=wrong(p1)))
+    write_recording(tmp_path, recording(p1, settings, lines=_wrong_location(p1)))
     write_recording(tmp_path, recording(p2, settings))
     _score(packets, tmp_path, update=True)
     capsys.readouterr()
     write_recording(tmp_path, recording(p1, settings))
-    write_recording(tmp_path, recording(p2, settings, lines=wrong(p2)))
+    write_recording(tmp_path, recording(p2, settings, lines=_wrong_location(p2)))
 
     assert _score(packets, tmp_path) == 1
     out = capsys.readouterr().out
@@ -491,7 +581,7 @@ def test_false_finds_are_listed_first_then_count_changes(
         tmp_path, recording(p1, settings, lines=with_value(packet_lines(p1), "loss_date", None))
     )
     found_driver = [
-        _cited(p3, "driver_name", "Ada Lovelace") if ln.name == "driver_name" else ln
+        _false_find(p3, "driver_name") if ln.name == "driver_name" else ln
         for ln in packet_lines(p3)
     ]
     write_recording(tmp_path, recording(p3, settings, lines=found_driver))

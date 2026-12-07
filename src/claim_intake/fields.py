@@ -41,3 +41,13 @@ CHOICE_VALUES: dict[FieldName, tuple[str, ...]] = {
     FieldName.INJURIES_REPORTED: ("yes", "no"),
     FieldName.POLICE_REPORT_FILED: ("yes", "no"),
 }
+
+# The fields the review screen flags "Check by hand" when found (spec 0008).
+# A role or yes or no word is easy to get wrong and rarely written in the
+# document as is, so the parser cannot check it against its citation. Every
+# field the containment check skips must be in this list.
+CLOSE_LOOK_FIELDS: tuple[FieldName, ...] = (
+    FieldName.REPORTER_RELATIONSHIP,
+    FieldName.INJURIES_REPORTED,
+    FieldName.POLICE_REPORT_FILED,
+)

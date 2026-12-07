@@ -1,6 +1,6 @@
 # claim_intake.ui
 
-The review pages: the claims queue, the review screen, reject, and a screen for every claim status and error (specs 0005 and 0007).
+The review pages: the claims queue, the review screen, reject, and a screen for every claim status and error (specs 0005, 0007 and 0008).
 
 ## Layout
 
@@ -14,7 +14,9 @@ The review pages: the claims queue, the review screen, reject, and a screen for 
 
 Post, redirect, get: every POST ends in a 303 to the claim page, which reads the result from the database. On approve the checks run in a fixed order: 404 (unknown or malformed id), 409 (not pending review), then 422 (the form).
 
-`forms.py` is pure and checks all 19 values together before anything is written. Its messages, the error summary and the logs name a field or the name box, never a submitted value. A 422 refills only the reviewer's own typed values.
+`forms.py` is pure and checks all 19 values together before anything is written. Its messages, the error summary and the logs name a field or the name box, never a submitted value. A 422 refills only the reviewer's own typed values and reject ticks.
+
+A field reject is a `reject_<name>` tick box (value `1`) on found rows only, inside the Approve form, and saves the field empty. `forms.py` runs the reject rules before the value rules: a tick on a field that is not found, or a tick with a different value that is not empty, is a 422. A field shows at most one error, and it always targets the value box `f_<name>`, never the tick box. "Check by hand" shows on a found field in `CLOSE_LOOK_FIELDS` (`fields.py`); it is a flag only and never adds a step to Approve.
 
 `errors.py` is the one place review errors become HTML. They share no base class with the `/api` errors, so the two handler sets cannot clash. Error pages carry fixed text only.
 
@@ -24,7 +26,7 @@ Keep the focus outline at 3:1 or more against the white page; `tests/test_review
 
 Templates hold no logic: a test allows only a short list of Jinja node types, so anything computed (a comparison, a filter, a join) belongs in a view model in `pages.py`. Every colour, length, duration and z index in `review.css` is a custom property in its one `:root` block; a test fails on any literal outside it.
 
-Every page works with no JavaScript. `hx-boost` and `review.js` only improve it, so a boosted link or form keeps its real `href`, `action` and `method`. Pages render through one helper that sets `autofocus` on the h1 only when the request carries `HX-Request` and sends `Vary: HX-Request`, so the skip link stays the first Tab stop on a full load. `review.js` and the CSS share a class and `data-` contract (`.row` with `data-cites` and `data-note`, `.line`, `#pane-note`, `data-model`, `.review-form[data-busy]`, `.action`, `.guard`); rename one only with the other.
+Every page works with no JavaScript. `hx-boost` and `review.js` only improve it, so a boosted link or form keeps its real `href`, `action` and `method`. Pages render through one helper that sets `autofocus` on the h1 only when the request carries `HX-Request` and sends `Vary: HX-Request`, so the skip link stays the first Tab stop on a full load. `review.js` and the CSS share a class and `data-` contract (`.row` with `data-cites` and `data-note`, `.line`, `#pane-note`, `data-model`, `.review-form[data-busy]`, `.action`, `.guard`, and the `aria-describedby` order: error, changed, check, then evidence last, built in `pages.py` and kept by `review.js`); rename one only with the other.
 
 Enter in a text box must send nothing: the review form's first submit button is a hidden, disabled `.guard`, and the busy state disables only `.action` buttons. Reject runs the same checks in order, 404, 409, then 422, and commits before the thread resumes.
 

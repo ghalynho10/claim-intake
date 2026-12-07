@@ -27,8 +27,8 @@ from claim_intake.db.claims import FieldView
 from claim_intake.db.queue import NEEDS_ATTENTION, Queue, QueueRow
 from claim_intake.db.review import ReviewView
 from claim_intake.db.states import ClaimStatus, DecisionOutcome, EvidenceStatus, ReviewStatus
-from claim_intake.fields import CHOICE_VALUES, FieldName
-from claim_intake.ui.forms import REVIEWER_KEY, FormError, field_key
+from claim_intake.fields import CHOICE_VALUES, CLOSE_LOOK_FIELDS, FieldName
+from claim_intake.ui.forms import REJECT_ON, REVIEWER_KEY, FormError, field_key, reject_key
 from claim_intake.ui.labels import FIELD_GROUPS, FIELD_LABELS
 
 UI_DIR = Path(__file__).resolve().parent
@@ -134,6 +134,8 @@ REJECTED_TITLE = "Claim rejected"
 REJECTED_TEXT = "Nothing was sent to the claims system."
 APPROVE_HINT = "Nothing is saved until you approve."
 REJECT_WARNING = "Nothing will be saved. This cannot be undone here."
+CLOSE_LOOK_TEXT = "Check by hand"
+REJECT_FIELD_TEXT = "Wrong value, save this field empty"
 EMPTY_VALUE = "Left empty"
 NOT_GIVEN = "Not given"
 
@@ -404,6 +406,13 @@ class FieldRow:
     evidence_id: str
     evidence_text: str
     evidence_class: str
+    close_look: str
+    has_close_look: bool
+    check_id: str
+    can_reject: bool
+    reject_id: str
+    reject_text: str
+    reject_checked: bool
     chips: list[Chip]
     has_lines: bool
     cited: list[CitedLine]
@@ -467,6 +476,7 @@ def _field_row(
     lines: Sequence[str],
     error: str | None,
     next_name: FieldName | None,
+    reject_checked: bool = False,
 ) -> FieldRow:
     key = field_key(field.name)
     label = FIELD_LABELS[field.name]
@@ -474,7 +484,19 @@ def _field_row(
     changed = is_changed(field.proposed_value, value)
     evidence_id = f"{key}-evidence"
     changed_id = f"{key}-changed"
-    described = [*([f"{key}-error"] if error else []), *([changed_id] if changed else [])]
+    check_id = f"{key}-check"
+    # A found role or yes or no value gets a hand check flag (spec 0008).
+    close_look = (
+        CLOSE_LOOK_TEXT
+        if field.name in CLOSE_LOOK_FIELDS and field.evidence_status is EvidenceStatus.FOUND
+        else ""
+    )
+    # The order review.js keeps: error, changed, check, then evidence last.
+    described = [
+        *([f"{key}-error"] if error else []),
+        *([changed_id] if changed else []),
+        *([check_id] if close_look else []),
+    ]
     return FieldRow(
         input_id=key,
         row_id=f"row-{key}",
@@ -486,6 +508,14 @@ def _field_row(
         evidence_id=evidence_id,
         evidence_text=EVIDENCE_TEXT[field.evidence_status],
         evidence_class=f"b-{field.evidence_status.value}",
+        close_look=close_look,
+        has_close_look=bool(close_look),
+        check_id=check_id,
+        # Only a value the model found can be rejected (spec 0008).
+        can_reject=field.evidence_status is EvidenceStatus.FOUND,
+        reject_id=reject_key(field.name),
+        reject_text=REJECT_FIELD_TEXT,
+        reject_checked=reject_checked,
         chips=[Chip(f"#line-{n}", str(n), f"Show line {n} in the email") for n in numbers],
         has_lines=bool(numbers),
         cited=[CitedLine(n, lines[n - 1]) for n in numbers if n <= len(lines)],
@@ -511,9 +541,10 @@ def review_page(
     errors: Sequence[FormError] = (),
     reject_open: bool = False,
 ) -> ReviewPage:
-    """The review form. After a 422 it shows the reviewer's typed values again
-    so no edit is lost, each box's own message, and "Changed by you" with the
-    model's value wherever the typed value differs from it."""
+    """The review form. After a 422 it shows the reviewer's typed values and
+    reject ticks again so no edit is lost, each box's own message, and
+    "Changed by you" with the model's value wherever the typed value differs
+    from it."""
     refill = refill or {}
     by_target = {error.target: error.text for error in errors}
     fields = {field.name: field for field in view.fields}
@@ -534,8 +565,16 @@ def review_page(
         for name in names:
             key = field_key(name)
             value = refill.get(key, fields[name].value or "")
+            ticked = refill.get(reject_key(name)) == REJECT_ON
             rows.append(
-                _field_row(fields[name], value, view.lines, by_target.get(key), following.get(name))
+                _field_row(
+                    fields[name],
+                    value,
+                    view.lines,
+                    by_target.get(key),
+                    following.get(name),
+                    ticked,
+                )
             )
         groups.append(FieldGroup(title, rows))
 
@@ -595,6 +634,7 @@ class ShownValue:
     value: str
     empty: bool
     corrected: bool
+    rejected: bool
     model_text: str
 
 
@@ -651,19 +691,21 @@ def _notice_page(view: ReviewView, title: str, text: str, check_again: bool) -> 
 
 def _shown_values(view: ReviewView, payload: Mapping[str, str | None]) -> list[ShownValue]:
     """The values of a payload in contract order. A field the reviewer
-    corrected shows what the model read beside the value."""
+    corrected or rejected shows what the model read beside the value."""
     fields = {field.name: field for field in view.fields}
     shown = []
     for name in FieldName:
         value = (payload.get(name.value) or "").strip()
         field = fields.get(name)
         corrected = field is not None and field.review_status is ReviewStatus.CORRECTED
+        rejected = field is not None and field.review_status is ReviewStatus.REJECTED
         shown.append(
             ShownValue(
                 label=FIELD_LABELS[name],
                 value=value or EMPTY_VALUE,
                 empty=not value,
                 corrected=corrected,
+                rejected=rejected,
                 model_text=model_text(field.proposed_value) if field is not None else "",
             )
         )

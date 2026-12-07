@@ -96,8 +96,9 @@
       return id !== marker.id;
     });
     if (changed) {
-      // The server's order: error, changed, evidence (always last).
-      ids.splice(Math.max(ids.length - 1, 0), 0, marker.id);
+      // The server's order: error, changed, check, evidence (always last).
+      // So "changed" goes right after the error, or first when there is none.
+      ids.splice(ids[0] === input.id + "-error" ? 1 : 0, 0, marker.id);
     }
     input.setAttribute("aria-describedby", ids.join(" "));
   }

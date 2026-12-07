@@ -10,6 +10,7 @@ pytest-playwright gives every test a fresh browser context, so no cached
 static file or stored state crosses tests.
 """
 
+import re
 import threading
 import time
 import uuid
@@ -125,6 +126,14 @@ def _click(page: Page, selector: str) -> None:
     page.mouse.move(0, 0)
 
 
+def _wait_for_settle(page: Page) -> None:
+    """Wait until htmx has finished a boosted swap. Focus alone is no proof:
+    the browser focuses a swapped in `[autofocus]` on the next frame, before
+    htmx's settle step, which then puts back the server's `class` on every
+    element with an id and so drops a highlight set in between."""
+    expect(page.locator("body")).not_to_have_class(re.compile(r"\bhtmx-settling\b"))
+
+
 # --- one field's evidence lit at a time (AC-8, /debug's regression) ---------------
 
 
@@ -212,18 +221,26 @@ def test_focus_scrolls_only_the_email_pane_and_honours_reduced_motion(
         context.close()
 
 
+@pytest.mark.parametrize("settle_ms", [None, 500])
 def test_the_listeners_survive_a_boosted_swap(
-    page: Page, live_url: str, seed_claim: SeedClaim
+    page: Page, live_url: str, seed_claim: SeedClaim, settle_ms: int | None
 ) -> None:
-    # covers: AC-8 (listeners sit on `document`, so a swapped body keeps them)
+    # covers: AC-8 (listeners sit on `document`, so a swapped body keeps them).
+    # /debug's regression: it focused a field before htmx settled the swap, so the
+    # settle wiped the highlight. 500 ms widens that window so the race always shows.
     _open(page, live_url, seed_claim())
+    if settle_ms is not None:
+        page.evaluate(f"() => {{ htmx.config.defaultSettleDelay = {settle_ms}; }}")
     _click(page, "button.action[value=approve]")  # no name: a boosted 422 swap
     expect(page.locator(".summary")).to_be_focused()
+    _wait_for_settle(page)
 
     page.focus("#f_loss_date")
     assert _lit(page) == {"lines": [LOSS_LINE], "rows": ["row-f_loss_date"]}
     page.fill("#f_loss_time", "15:00")
     expect(page.locator("#f_loss_time-changed")).to_be_visible()
+    _wait_for_settle(page)
+    assert _lit(page) == {"lines": [LOSS_LINE], "rows": ["row-f_loss_time"]}
 
 
 def test_without_review_js_the_review_still_approves(
@@ -304,9 +321,41 @@ def test_changed_by_you_follows_a_choice_field(
 
     choice.select_option("agent")
     expect(marker).to_be_visible()
+    # Spec 0008: the hand check flag stays between "changed" and the evidence.
+    expect(choice).to_have_attribute(
+        "aria-describedby",
+        "f_reporter_relationship-changed f_reporter_relationship-check "
+        "f_reporter_relationship-evidence",
+    )
 
     choice.select_option("self")
     expect(marker).to_be_hidden()
+    expect(choice).to_have_attribute(
+        "aria-describedby", "f_reporter_relationship-check f_reporter_relationship-evidence"
+    )
+
+
+def test_after_a_422_changed_by_you_goes_right_after_the_error(
+    page: Page, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: spec 0008 AC-4 (review.js keeps the server's order, error, changed,
+    # check, evidence, when the box already carries an error)
+    _open(page, live_url, seed_claim())
+    box = page.locator("#f_policy_number")
+    box.fill("")
+    page.fill("#reviewer_name", "Dana Reviewer")
+    _click(page, "button.action[value=approve]")
+    expect(page.locator(".summary")).to_be_focused()
+    error_changed = "f_policy_number-error f_policy_number-changed f_policy_number-evidence"
+    expect(box).to_have_attribute("aria-describedby", error_changed)
+
+    box.fill(FOUND[FieldName.POLICY_NUMBER][0])
+    expect(box).to_have_attribute(
+        "aria-describedby", "f_policy_number-error f_policy_number-evidence"
+    )
+
+    box.fill("P-200")
+    expect(box).to_have_attribute("aria-describedby", error_changed)
 
 
 # --- Enter sends nothing; a click on Approve does (AC-5) ----------------------------
@@ -332,6 +381,86 @@ def test_enter_in_a_box_sends_nothing_and_a_click_on_approve_does(
         _click(page, "button.action[value=approve]")
     assert posted.value.request.method == "POST"
     expect(page.get_by_text("Corrected by you")).to_have_count(1)
+
+
+def test_reject_one_field_by_keyboard_and_see_it_saved_empty(
+    page: Page, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: spec 0008 AC-6 (keyboard only: Tab to the box, Space ticks it, Enter approves)
+    claim_id = seed_claim()
+    _open(page, live_url, claim_id)
+
+    page.focus("#f_policy_number")
+    page.keyboard.press("Tab")
+    expect(page.locator("#reject_policy_number")).to_be_focused()
+    page.keyboard.press("Space")
+    expect(page.locator("#reject_policy_number")).to_be_checked()
+
+    page.focus("#reviewer_name")
+    page.keyboard.type("Dana Reviewer")
+    page.focus("button.action[value=approve]")
+    with page.expect_response(lambda r: r.url.endswith(f"/claims/{claim_id}/approve")):
+        page.keyboard.press("Enter")
+
+    expect(page.get_by_text("Approved by Dana Reviewer")).to_be_visible()
+    policy = page.locator(".saved-item").filter(has_text="Policy number")
+    expect(policy).to_contain_text("Left empty")
+    expect(policy).to_contain_text("Rejected by you")
+    expect(page.get_by_text("Rejected by you")).to_have_count(1)
+
+
+def test_each_reject_box_names_its_field_for_a_screen_reader(
+    page: Page, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: spec 0008 AC-6 (Chromium's computed name and description, not the markup)
+    _open(page, live_url, seed_claim())
+    for key, label in (("policy_number", "Policy number"), ("loss_date", "Loss date")):
+        box = page.locator(f"#reject_{key}")
+        # Chromium adds a space before the colon, because the hidden span sits
+        # outside the text flow; both read the same aloud.
+        expect(box).to_have_accessible_name(
+            re.compile(rf"^Wrong value, save this field empty\s?: {label}$")
+        )
+        expect(box).to_have_accessible_description("Found in the document")
+        # The field label is for a screen reader only; the visible text is unchanged.
+        row = page.locator(".reject-field").filter(has=box)
+        expect(row.locator(".sr-only")).to_have_text(f": {label}")
+
+
+def test_on_a_phone_a_tap_anywhere_in_the_reject_row_toggles_the_tick(
+    browser: Browser, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: spec 0008 AC-6 (the touch target is at least 44 px on phones; /debug's regression:
+    # only the 16 px box and the 18 px label took a tap, not the 44 px row around them)
+    context = browser.new_context(
+        viewport={"width": 360, "height": 800}, has_touch=True, reduced_motion="reduce"
+    )
+    try:
+        page = context.new_page()
+        _open(page, live_url, seed_claim())
+        box = page.locator("#reject_policy_number")
+        row = page.locator(".reject-field").filter(has=box)
+        row.scroll_into_view_if_needed()
+        area = row.bounding_box()
+        tick = box.bounding_box()
+        assert area is not None and tick is not None
+        assert area["height"] >= 44
+        # Spec 0008: the row starts 12 px below the value box (4 px gap, 8 px margin).
+        value = page.locator("#f_policy_number").bounding_box()
+        assert value is not None
+        assert area["y"] - (value["y"] + value["height"]) >= 12
+
+        # Near the top and bottom edges, over the box, the gap after it and the label.
+        xs = [tick["x"] + tick["width"] / 2, tick["x"] + tick["width"] + 4, tick["x"] + 60]
+        ys = [area["y"] + 4, area["y"] + area["height"] - 4]
+        checked = False
+        for x in xs:
+            for y in ys:
+                page.touchscreen.tap(x, y)
+                checked = not checked
+                assert box.is_checked() is checked, f"a tap at ({x:.0f}, {y:.0f}) did nothing"
+    finally:
+        context.close()
 
 
 # --- where focus lands (AC-7, AC-9) ------------------------------------------------

@@ -1,14 +1,15 @@
 """The review and reject forms, parsed into typed values or a list of errors
-(spec 0005, AC-9; spec 0007, AC-4).
+(spec 0005, AC-9; spec 0007, AC-4; spec 0008, the field reject).
 
 Pure: they get the form's text pairs (and, for the review form, the set of
-found fields), and return either the values trimmed or the boxes in error.
+found fields and each field's current value), and return either the values
+trimmed or the boxes in error.
 Every message is fixed text that names a field or the name box, never a
 submitted value. Inputs are single line, so no CRLF arrives; length is counted
 in code points after trimming.
 """
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 from claim_intake.fields import CHOICE_VALUES, FieldName
@@ -18,6 +19,8 @@ REVIEWER_KEY = "reviewer_name"
 REVIEWER_LABEL = "Reviewer name"
 NAME_MAX = 100
 VALUE_MAX = 1000
+# The one value a ticked reject box sends.
+REJECT_ON = "1"
 
 
 @dataclass(frozen=True)
@@ -32,6 +35,7 @@ class FormError:
 class ReviewForm:
     reviewer_name: str
     values: dict[FieldName, str]
+    rejected: frozenset[FieldName] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -52,7 +56,13 @@ def field_key(name: FieldName) -> str:
     return f"f_{name.value}"
 
 
-def _field_problem(name: FieldName, sent: list[str], found: bool) -> str | None:
+def reject_key(name: FieldName) -> str:
+    """A field's reject box key and id (spec 0008)."""
+    return f"reject_{name.value}"
+
+
+def _sent_problem(sent: list[str]) -> str | None:
+    """The checks of a sent value that hold whether or not its reject box is ticked."""
     if not sent:
         return "no value was sent, submit the page again"
     if len(sent) > 1:
@@ -62,6 +72,23 @@ def _field_problem(name: FieldName, sent: list[str], found: bool) -> str | None:
         return "remove the hidden control character"
     if len(value) > VALUE_MAX:
         return f"use {VALUE_MAX} characters or fewer"
+    return None
+
+
+def _reject_problem(ticks: list[str], found: bool, value: str, current: str) -> str | None:
+    """A ticked reject box, checked in spec order. Rejecting means saving the
+    field empty, so the value box may be left as it was or emptied, nothing else."""
+    if len(ticks) > 1 or ticks[0] != REJECT_ON:
+        return "the reject box was not sent as expected, submit the page again"
+    if not found:
+        return "there is nothing to reject"
+    if value and value != current:
+        return "change the value or reject it, not both"
+    return None
+
+
+def _value_problem(name: FieldName, value: str, found: bool) -> str | None:
+    """The checks of an unticked field's value."""
     if found and not value:
         return "enter a value, the document states this field"
     allowed = CHOICE_VALUES.get(name)
@@ -91,9 +118,14 @@ def _group(items: Sequence[tuple[str, str]]) -> dict[str, list[str]]:
 
 
 def _refill(sent: dict[str, list[str]]) -> dict[str, str]:
-    """What the reviewer typed in the page's own boxes, first value of each,
-    with NUL removed. Unknown keys are dropped. Both forms share this rule."""
-    known = {field_key(name) for name in FieldName} | {REVIEWER_KEY}
+    """What the reviewer typed in the page's own boxes, and their reject ticks,
+    first value of each, with NUL removed. Unknown keys are dropped. Both forms
+    share this rule, so the ticks come back on either 422."""
+    known = (
+        {field_key(name) for name in FieldName}
+        | {reject_key(name) for name in FieldName}
+        | {REVIEWER_KEY}
+    )
     return {key: got[0].replace("\x00", "") for key, got in sent.items() if key in known}
 
 
@@ -105,23 +137,40 @@ def _name_error(sent: dict[str, list[str]]) -> FormError | None:
 
 
 def parse_review_form(
-    items: Sequence[tuple[str, str]], found: Collection[FieldName]
+    items: Sequence[tuple[str, str]],
+    found: Collection[FieldName],
+    current: Mapping[FieldName, str],
 ) -> ReviewForm | FormRejected:
-    """All 19 values and the name, checked together; unknown keys are ignored.
+    """All 19 values, their reject boxes and the name, checked together;
+    unknown keys are ignored, and so is a `reject_` key naming no field.
 
     A choice word must match exactly, case included, and may be empty only for
-    a field the document does not state.
+    a field the document does not state. A field shows at most one error, and
+    every error targets the field's value box, never its reject box. `current`
+    is each field's stored value, trimmed, empty when none.
     """
     sent = _group(items)
     errors: list[FormError] = []
     values: dict[FieldName, str] = {}
+    rejected: set[FieldName] = set()
     for name in FieldName:
         key = field_key(name)
-        problem = _field_problem(name, sent.get(key, []), name in found)
+        problem = _sent_problem(sent.get(key, []))
+        ticks = sent.get(reject_key(name))
+        if problem is None:
+            value = sent[key][0].strip()
+            if ticks is not None:
+                problem = _reject_problem(
+                    ticks, name in found, value, current.get(name, "").strip()
+                )
+            else:
+                problem = _value_problem(name, value, name in found)
         if problem is not None:
             errors.append(FormError(key, f"{FIELD_LABELS[name]}: {problem}"))
-        else:
-            values[name] = sent[key][0].strip()
+            continue
+        values[name] = value
+        if ticks is not None:
+            rejected.add(name)
 
     name_error = _name_error(sent)
     if name_error is not None:
@@ -129,7 +178,7 @@ def parse_review_form(
 
     if errors:
         return FormRejected(errors, _refill(sent))
-    return ReviewForm(sent[REVIEWER_KEY][0].strip(), values)
+    return ReviewForm(sent[REVIEWER_KEY][0].strip(), values, frozenset(rejected))
 
 
 def parse_reject_form(items: Sequence[tuple[str, str]]) -> RejectForm | FormRejected:

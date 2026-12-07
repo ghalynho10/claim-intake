@@ -38,7 +38,9 @@ from claim_intake.units import split_units
 from conftest import IntakeFactory, LogCollector
 from intake_helpers import dev_packet, packet_body, packet_lines
 
-UNITS = [f"Line {i} of the document." for i in range(10)]
+# Every unit names the make the tests cite, so a cited "Kia" passes the
+# containment check (spec 0008) and these tests stay about citations.
+UNITS = [f"Line {i} of the Kia document." for i in range(10)]
 
 
 def _one(name: FieldName, value: str, *cites: Cite) -> tuple[ParsedField, tuple[Drop, ...]]:
@@ -110,7 +112,7 @@ def test_a_bad_citation_beside_a_good_one_leaves_the_field_found() -> None:
 
 
 def test_a_whitespace_only_difference_is_kept() -> None:
-    field, drops = _one(MAKE, "Kia", Cite(3, 4, "  Line 3 of\tthe\ndocument. "))
+    field, drops = _one(MAKE, "Kia", Cite(3, 4, "  Line 3 of\tthe Kia\ndocument. "))
     assert field.citations == (Span(3, 4),)
     assert drops == ()
 

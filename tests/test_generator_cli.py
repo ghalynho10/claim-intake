@@ -8,8 +8,11 @@ the digest it produces also proves two processes give identical packets.
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
+from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -66,6 +69,46 @@ def test_command_writes_twenty_files_equal_to_the_in_process_set(
     assert [packet_hash(p) for p in from_disk] == [packet_hash(p) for p in dev_set]
 
 
+def _claim_values(dev_set: list[Packet]) -> set[str]:
+    """Every expected value long enough not to match by chance."""
+    return {
+        value
+        for packet in dev_set
+        for entry in packet.expected
+        if (value := entry.value) is not None and len(value) > 3
+    }
+
+
+# Exactly what JsonFormatter writes for `ts`, so it can carry nothing else.
+TS = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}\+00:00")
+
+
+def _texts(node: object) -> Iterator[str]:
+    if isinstance(node, dict):
+        for key, value in node.items():
+            yield str(key)
+            yield from _texts(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _texts(item)
+    elif node is not None:
+        yield str(node)
+
+
+def _lines_holding_a_value(stderr: str, values: set[str]) -> int:
+    """How many log lines hold a claim value. Every line must be JSON; `ts`
+    must be a bare UTC timestamp and is left out, since a clock reading such as
+    a loss time's HH:MM is not a leak; every other key and value is searched
+    decoded, so an escaped character cannot hide a value."""
+    count = 0
+    for line in stderr.splitlines():
+        event = json.loads(line)
+        assert TS.fullmatch(event.pop("ts")), "a log ts holds more than a timestamp"
+        text = "\n".join(_texts(event))
+        count += any(value in text for value in values)
+    return count
+
+
 def test_command_logs_json_lines_with_ids_and_never_values(
     tmp_path: Path, dev_set: list[Packet]
 ) -> None:
@@ -75,13 +118,59 @@ def test_command_logs_json_lines_with_ids_and_never_values(
     assert {e["claim_id"] for e in events} >= {p.packet_id for p in dev_set}
     assert all(e["request_id"] is None for e in events)
     assert any("20" in e["msg"] for e in events)
-    values = {
-        value
-        for packet in dev_set
-        for entry in packet.expected
-        if (value := entry.value) is not None and len(value) > 3
-    }
-    assert not any(value in result.stderr for value in values)
+    assert _lines_holding_a_value(result.stderr, _claim_values(dev_set)) == 0
+
+
+# Runs the command with `time.time` pinned, which LogRecord reads for `ts`
+# (Python 3.12) and nothing in the generator reads.
+PINNED_CLOCK = (
+    "import runpy, sys, time; t = float(sys.argv.pop(1)); time.time = lambda: t; "
+    "runpy.run_module('claim_intake.generator', run_name='__main__', alter_sys=True)"
+)
+
+
+def test_the_leak_check_holds_when_the_clock_reads_a_loss_time(
+    tmp_path: Path, dev_set: list[Packet]
+) -> None:
+    # /debug's regression: a log line written during a minute equal to a loss time
+    # (UTC HH:MM) holds that value in its timestamp, which is not a leak.
+    loss_time = min(
+        e.value for p in dev_set for e in p.expected if e.field == "loss_time" and e.value
+    )
+    hour, minute = (int(part) for part in loss_time.split(":"))
+    pinned = datetime(2026, 1, 1, hour, minute, 30, tzinfo=UTC).timestamp()
+    result = subprocess.run(
+        [sys.executable, "-c", PINNED_CLOCK, str(pinned), "--out", str(tmp_path / "dev")],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONHASHSEED": "1234"},
+        check=False,
+    )
+    assert result.returncode == 0, "the pinned command failed"
+    events = [json.loads(line) for line in result.stderr.splitlines()]
+    assert events and all(loss_time in e["ts"] for e in events)  # the trap is set
+    assert _lines_holding_a_value(result.stderr, _claim_values(dev_set)) == 0
+
+
+def test_the_leak_check_finds_a_value_anywhere_but_the_timestamp(dev_set: list[Packet]) -> None:
+    # The check must stay as strong as it was: a value in any other key, in a
+    # nested `data` entry, or written with JSON escapes is still caught.
+    values = _claim_values(dev_set)
+    value = sorted(values)[0]
+    ts = "2026-01-01T00:00:00.000+00:00"
+    clean = {"ts": ts, "level": "INFO", "msg": "wrote 20 packets", "claim_id": "pkt-001"}
+    assert _lines_holding_a_value(json.dumps(clean), values) == 0
+    for leaked in (
+        {**clean, "msg": f"read {value}"},
+        {**clean, "exc": value},
+        {**clean, "data": {"field": value}},
+        {**clean, value: 1},
+    ):
+        assert _lines_holding_a_value(json.dumps(leaked), values) == 1
+    # A made up value JSON writes escaped (as Renée), which a raw search misses.
+    assert _lines_holding_a_value(json.dumps({**clean, "msg": "Renée"}), {"Renée"}) == 1
+    with pytest.raises(AssertionError, match="more than a timestamp"):
+        _lines_holding_a_value(json.dumps({**clean, "ts": f"{ts} {value}"}), values)
 
 
 def test_command_refuses_existing_packets_unless_forced(tmp_path: Path) -> None:

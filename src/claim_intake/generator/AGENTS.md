@@ -1,6 +1,6 @@
 # claim_intake.generator
 
-Synthetic claim packets with known answers, for the extractor (feature 5) and the scoring harness (feature 8). Governing spec: spec 0003 (`docs/specs/0003-synthetic-generator/`, private).
+Synthetic claim packets with known answers, for the extractor (feature 5) and the scoring harness (feature 8). Governing spec: spec 0003 (private).
 
 ## Commands
 

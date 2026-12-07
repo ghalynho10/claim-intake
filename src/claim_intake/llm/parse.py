@@ -180,6 +180,18 @@ def check_citation(cite: JsonObject, units: Sequence[str]) -> Span | str:
     return Span(start, end)
 
 
+def value_in_citation(value: str, spans: Sequence[Span], units: Sequence[str]) -> bool:
+    """Whether the value appears in the text its spans cite (spec 0008, AC-1).
+
+    The cited units of every span are joined in order; whitespace is deleted
+    and both sides are lowercased, so a value split across two units, or
+    differing only in case, still matches. It is a plain substring test: it
+    catches a citation of the wrong line, not every wrong value.
+    """
+    cited = "".join("".join(units[span.start : span.end]) for span in spans)
+    return _no_whitespace(value).lower() in _no_whitespace(cited).lower()
+
+
 def _choice_value(name: FieldName, value: str) -> str | None:
     """A choice field's value lowercased and trimmed, or None when it is not
     one of the allowed words. Other fields keep their value as written."""
@@ -198,7 +210,8 @@ def _field(
     Citations on a line that cannot give a value are dropped with a reason
     naming the case: `repeated_field`, `empty_value` or `absent_value`. A
     missing line has no citations, so it drops nothing. A usable value with no
-    citation attached drops as `uncited_value`.
+    citation attached drops as `uncited_value`. A text field whose value is not
+    in the text its valid citations quote drops once as `value_not_in_citation`.
     """
     # A missing or repeated line is never guessed between: the field is absent.
     if len(lines) != 1:
@@ -228,7 +241,14 @@ def _field(
             spans.add(checked)
     if not spans:
         return ParsedField(name)
-    return ParsedField(name, value, tuple(sorted(spans, key=lambda s: (s.start, s.end))))
+    ordered = tuple(sorted(spans, key=lambda s: (s.start, s.end)))
+    # A choice field is one word the document rarely says as written ("self",
+    # "yes"), so it skips the containment check and is flagged for a hand
+    # check on the review screen instead (CLOSE_LOOK_FIELDS).
+    if name not in CHOICE_VALUES and not value_in_citation(value, ordered, units):
+        drops.append(Drop(name, "value_not_in_citation"))
+        return ParsedField(name)
+    return ParsedField(name, value, ordered)
 
 
 def attempt_outcome(stop_reason: str | None, parsed: ParsedReply) -> RunOutcome:
