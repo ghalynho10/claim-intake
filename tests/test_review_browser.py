@@ -369,6 +369,38 @@ def test_reject_one_field_by_keyboard_and_see_it_saved_empty(
     expect(page.get_by_text("Rejected by you")).to_have_count(1)
 
 
+def test_on_a_phone_a_tap_anywhere_in_the_reject_row_toggles_the_tick(
+    browser: Browser, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: spec 0008 AC-6 (the touch target is at least 44 px on phones; /debug's regression:
+    # only the 16 px box and the 18 px label took a tap, not the 44 px row around them)
+    context = browser.new_context(
+        viewport={"width": 360, "height": 800}, has_touch=True, reduced_motion="reduce"
+    )
+    try:
+        page = context.new_page()
+        _open(page, live_url, seed_claim())
+        box = page.locator("#reject_policy_number")
+        row = page.locator(".reject-field").filter(has=box)
+        row.scroll_into_view_if_needed()
+        area = row.bounding_box()
+        tick = box.bounding_box()
+        assert area is not None and tick is not None
+        assert area["height"] >= 44
+
+        # Near the top and bottom edges, over the box, the gap after it and the label.
+        xs = [tick["x"] + tick["width"] / 2, tick["x"] + tick["width"] + 4, tick["x"] + 60]
+        ys = [area["y"] + 4, area["y"] + area["height"] - 4]
+        checked = False
+        for x in xs:
+            for y in ys:
+                page.touchscreen.tap(x, y)
+                checked = not checked
+                assert box.is_checked() is checked, f"a tap at ({x:.0f}, {y:.0f}) did nothing"
+    finally:
+        context.close()
+
+
 # --- where focus lands (AC-7, AC-9) ------------------------------------------------
 
 

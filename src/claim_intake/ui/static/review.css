@@ -619,7 +619,8 @@ h1[tabindex="-1"] { width: fit-content; }
   gap: var(--space-1) var(--space-2);
 }
 .changed-note[hidden] { display: none; }
-/* The field reject tick (spec 0008): its own line under the value. */
+/* The field reject tick (spec 0008): its own line under the value. The row
+   is the label, so its whole height (44 px on phones) takes a tap. */
 .reject-field {
   flex-basis: 100%;
   margin: 0;
