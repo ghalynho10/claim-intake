@@ -20,7 +20,9 @@ CI replays the committed recordings in `tests/fixtures/recordings/` (the stated 
 
 A recording is stale when its `request_fingerprint` differs from `request_fingerprint(build_request(...))` for the current code and settings. Stale or missing recordings fail the run before any baseline comparison.
 
-The gate is exact: any change in a label or count fails, up or down. Change `SCORING_VERSION` whenever a matching rule changes, then update the baseline.
+The gate is exact: any change in a label or count fails, up or down. Change `SCORING_VERSION` whenever a matching rule or a counting rule changes, then update the baseline.
+
+`value_not_in_citation` stays out of `CITATION_REASONS`: its citations passed, so a field with that drop is never counted as `absent_all_citations_dropped`.
 
 Settings come from environment variables only, never `.env` (`load_or_exit(..., read_env_file=False)`), so CI and a laptop score the same request. `record` is the only command that needs the key.
 
