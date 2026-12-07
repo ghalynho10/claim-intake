@@ -82,7 +82,7 @@ def test_approve_resumes_the_paused_thread_and_saves(
     assert [r.event_data for r in app_log.events("review.save_outcome")] == [{"outcome": "saved"}]
     assert app_log.events("review.resume_fallback") == []
     [approved] = app_log.events("review.approved")
-    assert approved.event_data == {"corrected": 0}
+    assert approved.event_data == {"corrected": 0, "rejected": 0}
     assert getattr(approved, "claim_id", None) == str(claim_id)
 
     page = app.client.get(f"/claims/{claim_id}")

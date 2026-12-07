@@ -8,7 +8,7 @@ rows commit together or not at all.
 """
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -21,6 +21,7 @@ from claim_intake.db.models import Claim, ClaimDecision, DecisionLog, ExtractedF
 from claim_intake.db.states import (
     ClaimStatus,
     DecisionOutcome,
+    EvidenceStatus,
     LogAction,
     ReviewStatus,
     ValueOrigin,
@@ -54,6 +55,7 @@ class NotPendingReview(Exception):
 class Approval:
     decision_id: uuid.UUID
     corrected: list[FieldName]
+    rejected: list[FieldName]
 
 
 @dataclass(frozen=True)
@@ -118,14 +120,41 @@ def _flush_decision(session: Session, claim_id: uuid.UUID) -> None:
         raise
 
 
+def _log_field(
+    session: Session,
+    claim_id: uuid.UUID,
+    version: int,
+    name: FieldName,
+    reviewer: str,
+    action: LogAction,
+) -> None:
+    """A field log row names the field and the reviewer, never a value."""
+    session.add(
+        DecisionLog(
+            claim_id=claim_id,
+            claim_version=version,
+            action=action,
+            field_name=name.value,
+            reviewer_name=reviewer,
+        )
+    )
+
+
 def approve_claim(
     session: Session,
     claim_id: uuid.UUID,
     reviewer_name: str,
     submitted: Mapping[FieldName, str],
+    rejected: Collection[FieldName] = frozenset(),
 ) -> Approval:
     """The one approval transaction's work (spec 0005, AC-3). The status guard
-    comes first, then the field changes, the decision and its log row."""
+    comes first, then the field changes, the decision and its log rows.
+
+    A rejected field (spec 0008) is saved empty and its submitted value is
+    ignored. Only a `found` field can be rejected: the form makes anything
+    else unreachable, so another one is a bug and raises `ValueError`, which
+    rolls the whole approval back.
+    """
     version = _move_from_pending(session, claim_id, ClaimStatus.APPROVED)
 
     rows = {
@@ -135,25 +164,28 @@ def approve_claim(
         ).scalars()
     }
     corrected: list[FieldName] = []
+    rejected_rows: list[FieldName] = []
     for name in FieldName:
         row = rows[name]
         new = submitted.get(name)
-        if new is not None and new != (row.value or ""):
+        if name in rejected:
+            if row.evidence_status != EvidenceStatus.FOUND:
+                raise ValueError("only a found field can be rejected")
+            # The reviewer says the model's value is wrong: save it empty.
+            # `proposed_value` and `evidence_status` keep what the model said.
+            row.value = None
+            row.value_origin = ValueOrigin.HUMAN_ENTERED
+            row.review_status = ReviewStatus.REJECTED
+            rejected_rows.append(name)
+            _log_field(session, claim_id, version, name, reviewer_name, LogAction.FIELD_REJECTED)
+        elif new is not None and new != (row.value or ""):
             # A correction: the value is the reviewer's; `proposed_value`
             # keeps what the model said. The log row names the field only.
             row.value = new or None
             row.value_origin = ValueOrigin.HUMAN_ENTERED
             row.review_status = ReviewStatus.CORRECTED
             corrected.append(name)
-            session.add(
-                DecisionLog(
-                    claim_id=claim_id,
-                    claim_version=version,
-                    action=LogAction.FIELD_CORRECTED,
-                    field_name=name.value,
-                    reviewer_name=reviewer_name,
-                )
-            )
+            _log_field(session, claim_id, version, name, reviewer_name, LogAction.FIELD_CORRECTED)
         elif row.review_status == ReviewStatus.PENDING:
             row.review_status = ReviewStatus.APPROVED
 
@@ -171,7 +203,7 @@ def approve_claim(
     _flush_decision(session, claim_id)
     _log_decision(session, claim_id, version, decision.id, reviewer_name, LogAction.CLAIM_APPROVED)
     session.flush()
-    return Approval(decision.id, corrected)
+    return Approval(decision.id, corrected, rejected_rows)
 
 
 def reject_claim(session: Session, claim_id: uuid.UUID, reviewer_name: str) -> Rejection:
