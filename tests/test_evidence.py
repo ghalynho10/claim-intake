@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from claim_intake.db.models import Citation, ExtractedField
 from claim_intake.db.states import EvidenceStatus, ReviewStatus, ValueOrigin
-from claim_intake.fields import CHOICE_VALUES, FieldName
+from claim_intake.fields import CHOICE_VALUES, CLOSE_LOOK_FIELDS, FieldName
 from claim_intake.llm.fake import Cite, ScriptedLine, scripted_reply
 from claim_intake.llm.parse import Drop, ParsedField, Span, parse_reply, value_in_citation
 from claim_intake.logging import JsonFormatter
@@ -145,6 +145,8 @@ def test_the_checked_fields_are_exactly_those_outside_choice_values() -> None:
         if field.found:
             skipped.add(name)
     assert skipped == set(CHOICE_VALUES)
+    # No field is both unchecked and unflagged (spec 0008, Key invariants).
+    assert skipped <= set(CLOSE_LOOK_FIELDS)
 
 
 # --- through the endpoint (AC-1) ---------------------------------------------

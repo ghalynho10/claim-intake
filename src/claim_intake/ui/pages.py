@@ -27,7 +27,7 @@ from claim_intake.db.claims import FieldView
 from claim_intake.db.queue import NEEDS_ATTENTION, Queue, QueueRow
 from claim_intake.db.review import ReviewView
 from claim_intake.db.states import ClaimStatus, DecisionOutcome, EvidenceStatus, ReviewStatus
-from claim_intake.fields import CHOICE_VALUES, FieldName
+from claim_intake.fields import CHOICE_VALUES, CLOSE_LOOK_FIELDS, FieldName
 from claim_intake.ui.forms import REVIEWER_KEY, FormError, field_key
 from claim_intake.ui.labels import FIELD_GROUPS, FIELD_LABELS
 
@@ -134,6 +134,7 @@ REJECTED_TITLE = "Claim rejected"
 REJECTED_TEXT = "Nothing was sent to the claims system."
 APPROVE_HINT = "Nothing is saved until you approve."
 REJECT_WARNING = "Nothing will be saved. This cannot be undone here."
+CLOSE_LOOK_TEXT = "Check by hand"
 EMPTY_VALUE = "Left empty"
 NOT_GIVEN = "Not given"
 
@@ -404,6 +405,9 @@ class FieldRow:
     evidence_id: str
     evidence_text: str
     evidence_class: str
+    close_look: str
+    has_close_look: bool
+    check_id: str
     chips: list[Chip]
     has_lines: bool
     cited: list[CitedLine]
@@ -474,7 +478,19 @@ def _field_row(
     changed = is_changed(field.proposed_value, value)
     evidence_id = f"{key}-evidence"
     changed_id = f"{key}-changed"
-    described = [*([f"{key}-error"] if error else []), *([changed_id] if changed else [])]
+    check_id = f"{key}-check"
+    # A found role or yes or no value gets a hand check flag (spec 0008).
+    close_look = (
+        CLOSE_LOOK_TEXT
+        if field.name in CLOSE_LOOK_FIELDS and field.evidence_status is EvidenceStatus.FOUND
+        else ""
+    )
+    # The order review.js keeps: error, changed, check, then evidence last.
+    described = [
+        *([f"{key}-error"] if error else []),
+        *([changed_id] if changed else []),
+        *([check_id] if close_look else []),
+    ]
     return FieldRow(
         input_id=key,
         row_id=f"row-{key}",
@@ -486,6 +502,9 @@ def _field_row(
         evidence_id=evidence_id,
         evidence_text=EVIDENCE_TEXT[field.evidence_status],
         evidence_class=f"b-{field.evidence_status.value}",
+        close_look=close_look,
+        has_close_look=bool(close_look),
+        check_id=check_id,
         chips=[Chip(f"#line-{n}", str(n), f"Show line {n} in the email") for n in numbers],
         has_lines=bool(numbers),
         cited=[CitedLine(n, lines[n - 1]) for n in numbers if n <= len(lines)],

@@ -17,6 +17,9 @@
   </div>
   <div class="c-ev">
     <span class="badge {{ row.evidence_class }}" id="{{ row.evidence_id }}">{{ row.evidence_text }}</span>
+    {% if row.has_close_look %}
+    <span class="check" id="{{ row.check_id }}">{{ row.close_look }}</span>
+    {% endif %}
     {% if row.has_next %}
     <a class="next-link" href="{{ row.next_href }}" hx-boost="false">Next field to check<span class="sr-only">: {{ row.next_label }}</span></a>
     {% endif %}

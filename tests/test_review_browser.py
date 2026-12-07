@@ -304,9 +304,18 @@ def test_changed_by_you_follows_a_choice_field(
 
     choice.select_option("agent")
     expect(marker).to_be_visible()
+    # Spec 0008: the hand check flag stays between "changed" and the evidence.
+    expect(choice).to_have_attribute(
+        "aria-describedby",
+        "f_reporter_relationship-changed f_reporter_relationship-check "
+        "f_reporter_relationship-evidence",
+    )
 
     choice.select_option("self")
     expect(marker).to_be_hidden()
+    expect(choice).to_have_attribute(
+        "aria-describedby", "f_reporter_relationship-check f_reporter_relationship-evidence"
+    )
 
 
 # --- Enter sends nothing; a click on Approve does (AC-5) ----------------------------
