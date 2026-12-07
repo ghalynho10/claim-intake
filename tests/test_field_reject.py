@@ -126,6 +126,24 @@ def test_a_rejected_choice_field_left_unchanged_is_saved_empty(
     assert decision.payload is not None and decision.payload["injuries_reported"] is None
 
 
+def test_a_rejected_field_ignores_a_submitted_value_and_is_not_a_correction(
+    db_session: Session,
+) -> None:
+    # covers: spec 0008 AC-6, AC-7 (the form makes "tick and change" a 422, but
+    # approve_claim itself must still save the field empty and log only the reject)
+    claim_id = make_pending_claim(db_session)
+
+    approval = approve_claim(db_session, claim_id, "Dana", {POLICY: "P-200"}, {POLICY})
+
+    assert (approval.corrected, approval.rejected) == ([], [POLICY])
+    row = field_rows(db_session, claim_id)[POLICY]
+    assert (row.value, row.review_status) == (None, ReviewStatus.REJECTED)
+    assert row.proposed_value == FOUND[POLICY][0]
+    actions = [log.action for log in log_rows(db_session, claim_id)]
+    assert actions.count(LogAction.FIELD_REJECTED) == 1
+    assert LogAction.FIELD_CORRECTED not in actions
+
+
 def test_a_reject_key_naming_no_field_is_ignored(
     no_graph_client: TestClient, db_session: Session
 ) -> None:
@@ -322,6 +340,25 @@ def test_a_refused_form_shows_the_ticks_again(
     assert "checked" in page.controls["reject_loss_date"].attrs
     assert "checked" not in page.controls["reject_reporter_name"].attrs
     assert page.controls["f_policy_number"].value == "P-200"
+
+
+def test_a_refused_claim_reject_shows_the_ticks_again_and_writes_nothing(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
+    # covers: spec 0008 AC-8 (the claim reject form shares the refill, so its 422
+    # page keeps the reviewer's ticks too)
+    claim_id = make_pending_claim(db_session)
+    form = page_form(no_graph_client, claim_id, reviewer="")
+    form["reject_policy_number"] = "1"
+    before = _snapshot(db_session, claim_id)
+
+    response = no_graph_client.post(f"/claims/{claim_id}/reject", data=form)
+
+    assert response.status_code == 422
+    assert _snapshot(db_session, claim_id) == before
+    page = Page(response.text)
+    assert "checked" in page.controls["reject_policy_number"].attrs
+    assert "checked" not in page.controls["reject_loss_date"].attrs
 
 
 def test_the_decided_page_shows_a_rejected_field_empty_with_what_the_model_read(

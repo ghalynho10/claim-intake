@@ -318,6 +318,29 @@ def test_changed_by_you_follows_a_choice_field(
     )
 
 
+def test_after_a_422_changed_by_you_goes_right_after_the_error(
+    page: Page, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: spec 0008 AC-4 (review.js keeps the server's order, error, changed,
+    # check, evidence, when the box already carries an error)
+    _open(page, live_url, seed_claim())
+    box = page.locator("#f_policy_number")
+    box.fill("")
+    page.fill("#reviewer_name", "Dana Reviewer")
+    _click(page, "button.action[value=approve]")
+    expect(page.locator(".summary")).to_be_focused()
+    error_changed = "f_policy_number-error f_policy_number-changed f_policy_number-evidence"
+    expect(box).to_have_attribute("aria-describedby", error_changed)
+
+    box.fill(FOUND[FieldName.POLICY_NUMBER][0])
+    expect(box).to_have_attribute(
+        "aria-describedby", "f_policy_number-error f_policy_number-evidence"
+    )
+
+    box.fill("P-200")
+    expect(box).to_have_attribute("aria-describedby", error_changed)
+
+
 # --- Enter sends nothing; a click on Approve does (AC-5) ----------------------------
 
 

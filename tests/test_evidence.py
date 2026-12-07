@@ -70,6 +70,15 @@ def test_case_and_whitespace_are_ignored(value: str, span: Span) -> None:
     assert value_in_citation(value, [span], UNITS)
 
 
+@pytest.mark.parametrize("space", ["\u00a0", "\u2009", "\t", "\u3000"])
+def test_unicode_spaces_on_either_side_are_ignored(space: str) -> None:
+    # covers: spec 0008 AC-1 (whitespace deleted on both sides; a non breaking or thin
+    # space in an email must not demote a value the cited line holds)
+    units = [f"Parked on Elm{space}Street"]
+    assert value_in_citation("Elm Street", [Span(0, 1)], units)
+    assert value_in_citation(f"Elm{space}Street", [Span(0, 1)], ["Parked on Elm Street"])
+
+
 def test_a_value_split_across_one_two_unit_span_is_contained() -> None:
     assert value_in_citation("Kia Rio", [Span(1, 3)], UNITS)
 
