@@ -37,6 +37,10 @@ SCORING_VERSION = 1
 # Reasons a citation is dropped after its value passed: when every citation of
 # a field drops for one of these, the model found a value but cited it wrongly.
 CITATION_REASONS = frozenset({"wrong_type", "wrong_document", "bad_range", "text_mismatch"})
+# A value its valid citations do not contain (spec 0008). Its citations passed,
+# so the field is never counted as `absent_all_citations_dropped`, even when
+# another of its citations failed a check.
+NOT_IN_CITATION = "value_not_in_citation"
 
 LABEL_COUNTS: tuple[Label, ...] = tuple(Label)
 INTEGRITY_COUNTS = ("found_with_valid_citation", "absent_all_citations_dropped")
@@ -119,9 +123,10 @@ def tally(results: Sequence[PacketResult]) -> Counts:
                 drops[drop.field][drop.reason] += 1
         for parsed_field in result.parsed.fields:
             name = parsed_field.name
+            reasons = {d.reason for d in result.parsed.drops if d.field is name}
             if parsed_field.found:
                 integrity[name]["found_with_valid_citation"] += 1
-            elif any(d.field is name and d.reason in CITATION_REASONS for d in result.parsed.drops):
+            elif NOT_IN_CITATION not in reasons and reasons & CITATION_REASONS:
                 integrity[name]["absent_all_citations_dropped"] += 1
 
     field_counts = {
