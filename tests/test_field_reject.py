@@ -320,7 +320,8 @@ def test_found_rows_carry_a_labelled_reject_box_and_other_rows_none(
         assert box.attrs.get("value") == "1"
         assert "checked" not in box.attrs
         assert box.attrs.get("aria-describedby") == f"f_{name.value}-evidence"
-        assert page.label_for[box_id] == "Wrong value, save this field empty"
+        # The visible text, then the field label for a screen reader only.
+        assert page.label_for[box_id] == f"Wrong value, save this field empty: {FIELD_LABELS[name]}"
 
 
 def test_a_refused_form_shows_the_ticks_again(

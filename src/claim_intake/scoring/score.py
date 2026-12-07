@@ -31,8 +31,9 @@ from claim_intake.scoring.match import Label, field_label
 from claim_intake.units import split_units
 
 # Raise on any change to the matching rules or the counts, and rewrite
-# `baseline.json` in the same commit.
-SCORING_VERSION = 1
+# `baseline.json` in the same commit. 2: a field carrying a
+# `value_not_in_citation` drop is never `absent_all_citations_dropped`.
+SCORING_VERSION = 2
 
 # Reasons a citation is dropped after its value passed: when every citation of
 # a field drops for one of these, the model found a value but cited it wrongly.

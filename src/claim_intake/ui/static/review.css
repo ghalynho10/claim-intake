@@ -814,5 +814,7 @@ h1[tabindex="-1"] { width: fit-content; }
   .c-lines { display: none; }
   .cite-details { display: block; }
   .input { min-height: var(--size-touch); }
-  .reject-field { min-height: var(--size-touch); }
+  /* 12 px below the value box with the row gap, so a stray tap near the
+     box does not tick it (spec 0008). */
+  .reject-field { min-height: var(--size-touch); margin-top: var(--space-2); }
 }

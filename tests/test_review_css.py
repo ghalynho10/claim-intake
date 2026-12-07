@@ -288,6 +288,19 @@ def test_every_page_container_takes_the_phone_gutter() -> None:
         assert container in narrowed, f"{container} keeps the 24 px gutter on phones"
 
 
+def test_on_phones_the_reject_row_sits_12_px_below_the_value_box() -> None:
+    """Spec 0008: the row's 4 px gap plus an 8 px margin, so a stray tap near the
+    value box does not tick the reject box; and the row keeps its 44 px target."""
+    [phone] = [d for at, sel, d in BLOCKS if at == (PHONE,) and sel == ".reject-field"]
+    assert phone["margin-top"] == "var(--space-2)"
+    assert phone["min-height"] == "var(--size-touch)"
+    [value] = [d for at, sel, d in BLOCKS if not at and sel == ".c-value"]
+    gap = value["gap"].split()[0]
+    assert gap == "var(--space-1)"
+    assert _px("--space-1") + _px("--space-2") == 12
+    assert _px("--size-touch") >= 44
+
+
 def test_scroll_padding_keeps_targets_clear_of_the_sticky_bar() -> None:
     [html] = [d for at, sel, d in BLOCKS if not at and sel == "html"]
     assert html["scroll-padding-top"] == "var(--size-bar-offset)"

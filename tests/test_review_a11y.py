@@ -15,6 +15,7 @@ from claim_intake.claims_system.fake import FailingClaimsSystem
 from claim_intake.db.models import Claim
 from claim_intake.db.states import ClaimStatus
 from claim_intake.fields import FieldName
+from claim_intake.ui.labels import FIELD_LABELS
 from conftest import IntakeFactory
 from page_parser import Page
 from review_helpers import FOUND, UNITS, make_pending_claim, page_form
@@ -158,3 +159,22 @@ def test_hostile_text_in_a_document_and_a_value_is_escaped(
     assert "&lt;img src=x onerror=alert(1)&gt;" in saved
     queue = client.get("/claims").text
     assert "<script>alert" not in queue
+
+
+def test_every_reject_box_has_its_own_name_and_the_evidence_as_description(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
+    """Spec 0008: the visible label is the same on every row, so a hidden field
+    label makes each box's name distinct; the description stays the evidence."""
+    claim_id = make_pending_claim(db_session)
+    page = _assert_basics(no_graph_client.get(f"/claims/{claim_id}").text)
+
+    names = {}
+    for name in FOUND:
+        box_id = f"reject_{name.value}"
+        names[box_id] = page.label_for[box_id]
+        assert names[box_id] == f"Wrong value, save this field empty: {FIELD_LABELS[name]}"
+        described = page.controls[box_id].attrs.get("aria-describedby")
+        assert described == f"f_{name.value}-evidence"
+        assert page.text_by_id[described] == "Found in the document"
+    assert len(set(names.values())) == len(FOUND) >= 2

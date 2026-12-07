@@ -10,6 +10,7 @@ pytest-playwright gives every test a fresh browser context, so no cached
 static file or stored state crosses tests.
 """
 
+import re
 import threading
 import time
 import uuid
@@ -392,6 +393,24 @@ def test_reject_one_field_by_keyboard_and_see_it_saved_empty(
     expect(page.get_by_text("Rejected by you")).to_have_count(1)
 
 
+def test_each_reject_box_names_its_field_for_a_screen_reader(
+    page: Page, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: spec 0008 AC-6 (Chromium's computed name and description, not the markup)
+    _open(page, live_url, seed_claim())
+    for key, label in (("policy_number", "Policy number"), ("loss_date", "Loss date")):
+        box = page.locator(f"#reject_{key}")
+        # Chromium adds a space before the colon, because the hidden span sits
+        # outside the text flow; both read the same aloud.
+        expect(box).to_have_accessible_name(
+            re.compile(rf"^Wrong value, save this field empty\s?: {label}$")
+        )
+        expect(box).to_have_accessible_description("Found in the document")
+        # The field label is for a screen reader only; the visible text is unchanged.
+        row = page.locator(".reject-field").filter(has=box)
+        expect(row.locator(".sr-only")).to_have_text(f": {label}")
+
+
 def test_on_a_phone_a_tap_anywhere_in_the_reject_row_toggles_the_tick(
     browser: Browser, live_url: str, seed_claim: SeedClaim
 ) -> None:
@@ -410,6 +429,10 @@ def test_on_a_phone_a_tap_anywhere_in_the_reject_row_toggles_the_tick(
         tick = box.bounding_box()
         assert area is not None and tick is not None
         assert area["height"] >= 44
+        # Spec 0008: the row starts 12 px below the value box (4 px gap, 8 px margin).
+        value = page.locator("#f_policy_number").bounding_box()
+        assert value is not None
+        assert area["y"] - (value["y"] + value["height"]) >= 12
 
         # Near the top and bottom edges, over the box, the gap after it and the label.
         xs = [tick["x"] + tick["width"] / 2, tick["x"] + tick["width"] + 4, tick["x"] + 60]

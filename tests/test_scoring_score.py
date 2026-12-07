@@ -308,6 +308,14 @@ def test_the_committed_recordings_score_equal_to_the_committed_baseline(
     assert "scored 20/20, failed 0" in out
     assert "baseline: equal" in out
     assert "value_not_in_citation" not in out
+    committed = read_baseline(command.RECORDINGS)
+    assert committed is not None and committed.scoring_version == SCORING_VERSION
+
+
+def test_the_scoring_version_marks_the_spec_0008_counting_rule() -> None:
+    """covers: spec 0008 AC-10. The tally's `absent_all_citations_dropped` rule
+    changed, so reports under the old and new rule never compare as equal."""
+    assert SCORING_VERSION == 2
 
 
 def test_the_report_shows_drops_by_reason_and_unattributed(
