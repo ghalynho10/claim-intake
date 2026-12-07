@@ -36,6 +36,9 @@
         {% if item.corrected %}
         <dd class="changed-note"><span class="changed">Corrected by you</span> <span class="model-read">{{ item.model_text }}</span></dd>
         {% endif %}
+        {% if item.rejected %}
+        <dd class="changed-note"><span class="changed">Rejected by you</span> <span class="model-read">{{ item.model_text }}</span></dd>
+        {% endif %}
       </div>
       {% endfor %}
     </dl>

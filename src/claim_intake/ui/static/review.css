@@ -619,6 +619,22 @@ h1[tabindex="-1"] { width: fit-content; }
   gap: var(--space-1) var(--space-2);
 }
 .changed-note[hidden] { display: none; }
+/* The field reject tick (spec 0008): its own line under the value. */
+.reject-field {
+  flex-basis: 100%;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+.reject-field input {
+  flex: none;
+  width: var(--size-icon);
+  height: var(--size-icon);
+  margin: 0;
+  accent-color: var(--color-action);
+}
 .c-ev { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
 .next-link { font-size: var(--text-sm); }
 /* "Check by hand": an outlined pill, so it never reads as an evidence status. */
@@ -797,4 +813,5 @@ h1[tabindex="-1"] { width: fit-content; }
   .c-lines { display: none; }
   .cite-details { display: block; }
   .input { min-height: var(--size-touch); }
+  .reject-field { min-height: var(--size-touch); }
 }

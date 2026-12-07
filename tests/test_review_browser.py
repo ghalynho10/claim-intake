@@ -343,6 +343,32 @@ def test_enter_in_a_box_sends_nothing_and_a_click_on_approve_does(
     expect(page.get_by_text("Corrected by you")).to_have_count(1)
 
 
+def test_reject_one_field_by_keyboard_and_see_it_saved_empty(
+    page: Page, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: spec 0008 AC-6 (keyboard only: Tab to the box, Space ticks it, Enter approves)
+    claim_id = seed_claim()
+    _open(page, live_url, claim_id)
+
+    page.focus("#f_policy_number")
+    page.keyboard.press("Tab")
+    expect(page.locator("#reject_policy_number")).to_be_focused()
+    page.keyboard.press("Space")
+    expect(page.locator("#reject_policy_number")).to_be_checked()
+
+    page.focus("#reviewer_name")
+    page.keyboard.type("Dana Reviewer")
+    page.focus("button.action[value=approve]")
+    with page.expect_response(lambda r: r.url.endswith(f"/claims/{claim_id}/approve")):
+        page.keyboard.press("Enter")
+
+    expect(page.get_by_text("Approved by Dana Reviewer")).to_be_visible()
+    policy = page.locator(".saved-item").filter(has_text="Policy number")
+    expect(policy).to_contain_text("Left empty")
+    expect(policy).to_contain_text("Rejected by you")
+    expect(page.get_by_text("Rejected by you")).to_have_count(1)
+
+
 # --- where focus lands (AC-7, AC-9) ------------------------------------------------
 
 

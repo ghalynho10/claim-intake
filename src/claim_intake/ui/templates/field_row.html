@@ -14,6 +14,9 @@
     {% if row.has_error %}
     <p class="error-text" id="{{ row.input_id }}-error"><span class="sr-only">Error: </span>{{ row.error }}</p>
     {% endif %}
+    {% if row.can_reject %}
+    <p class="reject-field"><input type="checkbox" id="{{ row.reject_id }}" name="{{ row.reject_id }}" value="1" aria-describedby="{{ row.evidence_id }}"{% if row.reject_checked %} checked{% endif %}> <label for="{{ row.reject_id }}">{{ row.reject_text }}</label></p>
+    {% endif %}
   </div>
   <div class="c-ev">
     <span class="badge {{ row.evidence_class }}" id="{{ row.evidence_id }}">{{ row.evidence_text }}</span>

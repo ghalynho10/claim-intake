@@ -1,6 +1,7 @@
 """Rejecting one found field inside the approval, against real Postgres
 (spec 0008, AC-6 to AC-9)."""
 
+import re
 import threading
 import uuid
 from collections.abc import Iterator
@@ -21,6 +22,7 @@ from claim_intake.db.states import (
 )
 from claim_intake.fields import FieldName
 from claim_intake.payload import payload_hash
+from claim_intake.ui.labels import FIELD_LABELS
 from conftest import LogCollector
 from page_parser import Page
 from review_helpers import (
@@ -278,3 +280,65 @@ def test_a_ticked_field_with_a_repeated_value_shows_one_error(
     ]
     assert response.text.count('id="f_policy_number-error"') == 1
     assert decisions(db_session, claim_id) == []
+
+
+# --- the tick box and the decided page (AC-6, AC-8) --------------------------
+
+
+def test_found_rows_carry_a_labelled_reject_box_and_other_rows_none(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
+    claim_id = make_pending_claim(db_session)
+    page = Page(no_graph_client.get(f"/claims/{claim_id}").text)
+
+    for name in FieldName:
+        box_id = f"reject_{name.value}"
+        if name not in FOUND:
+            assert box_id not in page.controls
+            continue
+        box = page.controls[box_id]
+        assert box.attrs.get("type") == "checkbox"
+        assert box.attrs.get("name") == box_id
+        assert box.attrs.get("value") == "1"
+        assert "checked" not in box.attrs
+        assert box.attrs.get("aria-describedby") == f"f_{name.value}-evidence"
+        assert page.label_for[box_id] == "Wrong value, save this field empty"
+
+
+def test_a_refused_form_shows_the_ticks_again(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
+    claim_id = make_pending_claim(db_session)
+    form = page_form(no_graph_client, claim_id)
+    form["reject_policy_number"] = "1"
+    form["f_policy_number"] = "P-200"  # tick and change: refused
+    form["reject_loss_date"] = "1"  # a valid tick, shown again too
+
+    response = no_graph_client.post(f"/claims/{claim_id}/approve", data=form)
+
+    assert response.status_code == 422
+    page = Page(response.text)
+    assert "checked" in page.controls["reject_policy_number"].attrs
+    assert "checked" in page.controls["reject_loss_date"].attrs
+    assert "checked" not in page.controls["reject_reporter_name"].attrs
+    assert page.controls["f_policy_number"].value == "P-200"
+
+
+def test_the_decided_page_shows_a_rejected_field_empty_with_what_the_model_read(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
+    claim_id = make_pending_claim(db_session)
+    form = page_form(no_graph_client, claim_id, "Dana Reyes")
+    form["reject_reporter_name"] = "1"
+    assert _post(no_graph_client, claim_id, form) == 303
+
+    html = no_graph_client.get(f"/claims/{claim_id}").text
+
+    items = re.findall(r'<div class="saved-item">(.*?)</div>', html, flags=re.DOTALL)
+    by_label = {re.search(r"<dt>(.*?)</dt>", i).group(1): i for i in items}  # type: ignore[union-attr]
+    reporter = by_label[FIELD_LABELS[FieldName.REPORTER_NAME]]
+    assert '<span class="empty-value">Left empty</span>' in reporter
+    assert "Rejected by you" in reporter
+    assert "The model read: Ana Ruiz" in reporter
+    assert "Corrected by you" not in reporter
+    assert html.count("Rejected by you") == 1
