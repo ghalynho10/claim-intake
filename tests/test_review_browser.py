@@ -126,6 +126,14 @@ def _click(page: Page, selector: str) -> None:
     page.mouse.move(0, 0)
 
 
+def _wait_for_settle(page: Page) -> None:
+    """Wait until htmx has finished a boosted swap. Focus alone is no proof:
+    the browser focuses a swapped in `[autofocus]` on the next frame, before
+    htmx's settle step, which then puts back the server's `class` on every
+    element with an id and so drops a highlight set in between."""
+    expect(page.locator("body")).not_to_have_class(re.compile(r"\bhtmx-settling\b"))
+
+
 # --- one field's evidence lit at a time (AC-8, /debug's regression) ---------------
 
 
@@ -213,18 +221,26 @@ def test_focus_scrolls_only_the_email_pane_and_honours_reduced_motion(
         context.close()
 
 
+@pytest.mark.parametrize("settle_ms", [None, 500])
 def test_the_listeners_survive_a_boosted_swap(
-    page: Page, live_url: str, seed_claim: SeedClaim
+    page: Page, live_url: str, seed_claim: SeedClaim, settle_ms: int | None
 ) -> None:
-    # covers: AC-8 (listeners sit on `document`, so a swapped body keeps them)
+    # covers: AC-8 (listeners sit on `document`, so a swapped body keeps them).
+    # /debug's regression: it focused a field before htmx settled the swap, so the
+    # settle wiped the highlight. 500 ms widens that window so the race always shows.
     _open(page, live_url, seed_claim())
+    if settle_ms is not None:
+        page.evaluate(f"() => {{ htmx.config.defaultSettleDelay = {settle_ms}; }}")
     _click(page, "button.action[value=approve]")  # no name: a boosted 422 swap
     expect(page.locator(".summary")).to_be_focused()
+    _wait_for_settle(page)
 
     page.focus("#f_loss_date")
     assert _lit(page) == {"lines": [LOSS_LINE], "rows": ["row-f_loss_date"]}
     page.fill("#f_loss_time", "15:00")
     expect(page.locator("#f_loss_time-changed")).to_be_visible()
+    _wait_for_settle(page)
+    assert _lit(page) == {"lines": [LOSS_LINE], "rows": ["row-f_loss_time"]}
 
 
 def test_without_review_js_the_review_still_approves(
