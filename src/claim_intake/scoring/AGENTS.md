@@ -1,6 +1,6 @@
 # claim_intake.scoring
 
-Spec 0006 governs this package (`docs/specs/0006-scoring-harness/`, private).
+Spec 0006 governs this package (private).
 
 ## Layout
 

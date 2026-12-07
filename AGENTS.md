@@ -7,7 +7,7 @@
 - **Key dependencies**: PostgreSQL 18 · SQLAlchemy 2 + Alembic + psycopg 3 (sync) · `langgraph-checkpoint-postgres` · Pydantic v2 + `pydantic-settings` · Anthropic SDK behind a `ModelClient` Protocol · Jinja2 + HTMX for the review UI (feature 6)
 - **Package manager**: uv (`uv_build` backend, `src/` layout, committed `uv.lock`)
 - **Run / CI**: Docker Compose (`db`, one shot `migrate`, `app`); GitHub Actions `test` + `image` jobs
-- Source of truth: spec 0001 (`docs/specs/0001-stack-and-architecture/`). Three schemas (`public`, `claims_system`, `langgraph`) and three roles (`claim_owner`, `claim_app`, `claim_mcp`).
+- Source of truth: spec 0001 (private). Three schemas (`public`, `claims_system`, `langgraph`) and three roles (`claim_owner`, `claim_app`, `claim_mcp`).
 
 ## Build approach
 
