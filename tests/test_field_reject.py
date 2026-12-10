@@ -133,7 +133,9 @@ def test_a_rejected_field_ignores_a_submitted_value_and_is_not_a_correction(
     # approve_claim itself must still save the field empty and log only the reject)
     claim_id = make_pending_claim(db_session)
 
-    approval = approve_claim(db_session, claim_id, "Dana", {POLICY: "P-200"}, {POLICY})
+    approval = approve_claim(
+        db_session, claim_id, "Dana", {POLICY: "P-200"}, {POLICY}, seen_version=1
+    )
 
     assert (approval.corrected, approval.rejected) == ([], [POLICY])
     row = field_rows(db_session, claim_id)[POLICY]
@@ -161,7 +163,7 @@ def test_approve_claim_refuses_to_reject_a_field_that_is_not_found(db_session: S
     before = _snapshot(db_session, claim_id)
 
     with pytest.raises(ValueError), db_session.begin_nested():
-        approve_claim(db_session, claim_id, "Dana", {}, {FieldName.VEHICLE_YEAR})
+        approve_claim(db_session, claim_id, "Dana", {}, {FieldName.VEHICLE_YEAR}, seen_version=1)
 
     assert _snapshot(db_session, claim_id) == before
     assert claim_row(db_session, claim_id).status is ClaimStatus.PENDING_REVIEW
@@ -196,7 +198,7 @@ def test_an_approval_that_loses_the_status_guard_writes_no_reject_row(
             barrier.wait()
             try:
                 with session.begin():
-                    approve_claim(session, committed_claim, name, {}, {POLICY})
+                    approve_claim(session, committed_claim, name, {}, {POLICY}, seen_version=1)
                 outcome = "approved"
             except NotPendingReview:
                 outcome = "refused"

@@ -98,7 +98,7 @@ def seed_claim(engine: Engine) -> Iterator[SeedClaim]:
             claim_id = make_pending_claim(session)
             if approved:
                 values = {name: FOUND[name][0] if name in FOUND else "" for name in FieldName}
-                approve_claim(session, claim_id, "Dana Reviewer", values)
+                approve_claim(session, claim_id, "Dana Reviewer", values, seen_version=1)
             session.commit()
         made.append(claim_id)
         return claim_id

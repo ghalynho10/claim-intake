@@ -531,7 +531,9 @@ def test_rejected_shows_who_and_when_and_that_nothing_was_sent(
     no_graph_client: TestClient, db_session: Session
 ) -> None:
     claim_id = make_pending_claim(db_session)
-    no_graph_client.post(f"/claims/{claim_id}/reject", data={"reviewer_name": "Eli Moss"})
+    no_graph_client.post(
+        f"/claims/{claim_id}/reject", data={"reviewer_name": "Eli Moss", "claim_version": "1"}
+    )
     html, page = _get(no_graph_client, claim_id)
     assert "Claim rejected" in html
     assert "Nothing was sent to the claims system." in html

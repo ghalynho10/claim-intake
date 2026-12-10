@@ -28,7 +28,15 @@ from claim_intake.db.queue import NEEDS_ATTENTION, Queue, QueueRow
 from claim_intake.db.review import ReviewView
 from claim_intake.db.states import ClaimStatus, DecisionOutcome, EvidenceStatus, ReviewStatus
 from claim_intake.fields import CHOICE_VALUES, CLOSE_LOOK_FIELDS, FieldName
-from claim_intake.ui.forms import REJECT_ON, REVIEWER_KEY, FormError, field_key, reject_key
+from claim_intake.ui.forms import (
+    REJECT_ON,
+    REVIEWER_KEY,
+    VERSION_KEY,
+    VERSION_TARGET,
+    FormError,
+    field_key,
+    reject_key,
+)
 from claim_intake.ui.labels import FIELD_GROUPS, FIELD_LABELS
 
 UI_DIR = Path(__file__).resolve().parent
@@ -111,6 +119,13 @@ CONFLICT_TITLE = "Claim not changed"
 CONFLICT_TEXT = (
     "This claim is no longer waiting for review, so it was not changed. "
     "It may already have been decided."
+)
+# Spec 0009, AC-5: an approve or reject sent from a page drawn at an older
+# claim version. Fixed text, no claim values.
+STALE_TITLE = "The document changed"
+STALE_TEXT = (
+    "The document changed after you opened this page, so nothing was decided. "
+    "Open the claim to see the new version."
 )
 ERROR_TITLE = "Something went wrong"
 ERROR_TEXT = "Open the claim to see where it stands."
@@ -442,6 +457,9 @@ class ReviewPage:
     on_queue: bool
     header: ClaimHeader
     focus_heading: bool
+    heading_id: str
+    version_key: str
+    claim_version: int
     attention_text: str
     next_href: str
     next_label: str
@@ -587,6 +605,11 @@ def review_page(
         on_queue=False,
         header=header,
         focus_heading=not errors,
+        heading_id=VERSION_TARGET,
+        version_key=VERSION_KEY,
+        # The version this page shows, read with its fields (spec 0009, AC-1).
+        # Never refilled from the form: a 422 only happens at this version.
+        claim_version=view.version,
         attention_text=attention_text(len(attention)),
         next_href=f"#row-{field_key(first)}" if first else "",
         next_label=FIELD_LABELS[first] if first else "",

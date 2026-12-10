@@ -5,7 +5,7 @@ import uuid
 from collections.abc import Mapping
 
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from claim_intake.claims_system.models import ClaimRecord
@@ -19,7 +19,7 @@ from claim_intake.db.models import (
     EvidenceUnit,
     ExtractedField,
 )
-from claim_intake.db.states import DocumentKind
+from claim_intake.db.states import ClaimStatus, DocumentKind, WriteStatus
 from claim_intake.fields import FieldName
 from page_parser import Page
 
@@ -127,11 +127,74 @@ def delete_claim(session: Session, claim_id: uuid.UUID) -> None:
 def page_form(
     client: TestClient, claim_id: uuid.UUID, reviewer: str = "Dana Reviewer"
 ) -> dict[str, str]:
-    """The form exactly as the page would send it: every field's shown value and a name."""
+    """The form exactly as the page would send it: every field's shown value,
+    the hidden claim version (spec 0009, AC-1) and a name."""
     response = client.get(f"/claims/{claim_id}")
     assert response.status_code == 200
     page = Page(response.text)
     form = {key: c.value for key, c in page.controls.items() if key.startswith("f_")}
     assert len(form) == len(FieldName)
+    [version] = page.hidden["claim_version"]
+    form["claim_version"] = version
     form["reviewer_name"] = reviewer
     return form
+
+
+def written_state(session: Session, claim_id: uuid.UUID) -> tuple[object, ...]:
+    """Everything an approve or reject could write for one claim: its status
+    and version, each field row, and its decision, log and record rows. Equal
+    before and after means nothing was written."""
+    claim = claim_row(session, claim_id)
+    fields = {
+        name: (row.value, row.review_status, row.value_origin, row.updated_at)
+        for name, row in field_rows(session, claim_id).items()
+    }
+    return (
+        claim.status,
+        claim.version,
+        claim.updated_at,
+        fields,
+        [d.id for d in decisions(session, claim_id)],
+        [log.id for log in log_rows(session, claim_id)],
+        [r.id for r in records(session, claim_id)],
+    )
+
+
+def bump_version(
+    session: Session,
+    claim_id: uuid.UUID,
+    to: ClaimStatus = ClaimStatus.PENDING_REVIEW,
+    units: list[str] | None = None,
+) -> int:
+    """What feature 12 will do when a new document arrives, in the caller's
+    transaction (spec 0009, Critical test scenarios). It is a test helper,
+    never product code: bump `claim.version`, add the new version's document
+    and units (`read_review` needs a document at the claim's version), leave
+    the field rows as they are, mark pending decisions `stale`, and set the
+    claim's status. The claim row is changed first, so the claim row lock is
+    taken before any child row (spec 0009, One lock order)."""
+    version = session.execute(
+        update(Claim)
+        .where(Claim.id == claim_id)
+        .values(version=Claim.version + 1, status=to)
+        .returning(Claim.version)
+    ).scalar_one()
+    units = UNITS if units is None else units
+    document = Document(
+        claim_id=claim_id, claim_version=version, kind=DocumentKind.EMAIL, text="\n".join(units)
+    )
+    session.add(document)
+    session.flush()
+    session.add_all(
+        EvidenceUnit(document_id=document.id, position=i, text=unit) for i, unit in enumerate(units)
+    )
+    session.execute(
+        update(ClaimDecision)
+        .where(
+            ClaimDecision.claim_id == claim_id,
+            ClaimDecision.write_status == WriteStatus.PENDING,
+        )
+        .values(write_status=WriteStatus.STALE)
+    )
+    session.flush()
+    return version

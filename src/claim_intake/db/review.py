@@ -1,6 +1,6 @@
 """Reading a claim for review, approving or rejecting it, and the save step's
 guarded updates (spec 0005, The approve flow and State transitions; spec 0007,
-the reject).
+the reject; spec 0009, the approval bound to the claim version).
 
 Each function works inside the session it is given; the caller owns the
 transaction, so an approval's status change, field changes, decision and log
@@ -51,6 +51,16 @@ class NotPendingReview(Exception):
         self.claim_id = claim_id
 
 
+class StaleApproval(Exception):
+    """The form was drawn at another claim version than the current one, so
+    the reviewer did not see what they would decide on (spec 0009). Carries
+    the claim id only, so the 409 page can link back to the claim."""
+
+    def __init__(self, claim_id: uuid.UUID) -> None:
+        super().__init__("claim version changed")
+        self.claim_id = claim_id
+
+
 @dataclass(frozen=True)
 class Approval:
     decision_id: uuid.UUID
@@ -94,19 +104,33 @@ def _log_decision(
     )
 
 
-def _move_from_pending(session: Session, claim_id: uuid.UUID, to: ClaimStatus) -> int:
-    """The status guard: `UPDATE … WHERE status = 'pending_review'` blocks a
-    second decision on the row lock and then finds nothing, so it is the real
-    guard against two decisions. The version is read in the same statement."""
+def _move_from_pending(
+    session: Session, claim_id: uuid.UUID, to: ClaimStatus, seen_version: int
+) -> int:
+    """The one guard (spec 0009, The approve and reject check, steps 5 and 6):
+    `UPDATE … WHERE status = 'pending_review' AND version = :seen` blocks on
+    the row lock of a concurrent decision or version bump, then re-checks, so
+    neither a second decision nor a decision on a version the reviewer did not
+    see can pass. On no row, one read picks the error; it never decides
+    whether to write."""
     version = session.execute(
         update(Claim)
-        .where(Claim.id == claim_id, Claim.status == ClaimStatus.PENDING_REVIEW)
+        .where(
+            Claim.id == claim_id,
+            Claim.status == ClaimStatus.PENDING_REVIEW,
+            Claim.version == seen_version,
+        )
         .values(status=to)
         .returning(Claim.version)
     ).scalar_one_or_none()
-    if version is None:
-        raise NotPendingReview(claim_id)
-    return version
+    if version is not None:
+        return version
+    current = session.execute(
+        select(Claim.version).where(Claim.id == claim_id)
+    ).scalar_one_or_none()
+    if current is not None and current != seen_version:
+        raise StaleApproval(claim_id)
+    raise NotPendingReview(claim_id)
 
 
 def _flush_decision(session: Session, claim_id: uuid.UUID) -> None:
@@ -146,16 +170,20 @@ def approve_claim(
     reviewer_name: str,
     submitted: Mapping[FieldName, str],
     rejected: Collection[FieldName] = frozenset(),
+    *,
+    seen_version: int,
 ) -> Approval:
-    """The one approval transaction's work (spec 0005, AC-3). The status guard
-    comes first, then the field changes, the decision and its log rows.
+    """The one approval transaction's work (spec 0005, AC-3). The status and
+    version guard comes first (spec 0009), then the field changes, the
+    decision and its log rows. `seen_version` is the version the page was
+    drawn at.
 
     A rejected field (spec 0008) is saved empty and its submitted value is
     ignored. Only a `found` field can be rejected: the form makes anything
     else unreachable, so another one is a bug and raises `ValueError`, which
     rolls the whole approval back.
     """
-    version = _move_from_pending(session, claim_id, ClaimStatus.APPROVED)
+    version = _move_from_pending(session, claim_id, ClaimStatus.APPROVED, seen_version)
 
     rows = {
         FieldName(row.field_name): row
@@ -206,12 +234,15 @@ def approve_claim(
     return Approval(decision.id, corrected, rejected_rows)
 
 
-def reject_claim(session: Session, claim_id: uuid.UUID, reviewer_name: str) -> Rejection:
+def reject_claim(
+    session: Session, claim_id: uuid.UUID, reviewer_name: str, *, seen_version: int
+) -> Rejection:
     """The one reject transaction's work (spec 0007, AC-4), built like the
-    approval: the same status guard and race mapping, then a `rejected`
-    decision with no payload, hash or write status, and one `claim_rejected`
-    log row holding the name and no value. The field rows are not touched."""
-    version = _move_from_pending(session, claim_id, ClaimStatus.REJECTED)
+    approval: the same status and version guard and race mapping, then a
+    `rejected` decision with no payload, hash or write status, and one
+    `claim_rejected` log row holding the name and no value. The field rows
+    are not touched."""
+    version = _move_from_pending(session, claim_id, ClaimStatus.REJECTED, seen_version)
     decision = ClaimDecision(
         claim_id=claim_id,
         claim_version=version,

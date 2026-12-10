@@ -140,10 +140,12 @@ def test_a_flagged_field_after_a_422_keeps_the_order_error_changed_check_evidenc
 def test_approve_needs_nothing_for_a_flagged_field(
     no_graph_client: TestClient, db_session: Session
 ) -> None:
-    """AC-5, a regression guard: the 19 values and a name are enough."""
+    """AC-5, a regression guard: the 19 values, the page's hidden version
+    (spec 0009) and a name are enough."""
     claim_id = make_pending_claim(db_session)
     form = page_form(no_graph_client, claim_id)
-    assert set(form) == {f"f_{name.value}" for name in FieldName} | {"reviewer_name"}
+    expected = {f"f_{name.value}" for name in FieldName} | {"reviewer_name", "claim_version"}
+    assert set(form) == expected
 
     response = no_graph_client.post(
         f"/claims/{claim_id}/approve", data=form, follow_redirects=False

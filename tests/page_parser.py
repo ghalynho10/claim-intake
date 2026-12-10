@@ -38,6 +38,9 @@ class Page(HTMLParser):
         self.mains = 0
         self.lines: list[str] = []
         self.controls: dict[str, Control] = {}
+        # Hidden inputs by name: they carry no id or label (a hidden input
+        # cannot take focus), so they are kept apart from `controls`.
+        self.hidden: dict[str, list[str]] = {}
         self.label_for: dict[str, str] = {}
         self.summary_links: list[tuple[str, str]] = []
         self.text_by_id: dict[str, str] = {}
@@ -78,7 +81,9 @@ class Page(HTMLParser):
             self.metas.append(attrs)
         if tag == "form":
             self.forms.append(attrs)
-        if tag == "input" and attrs.get("id"):
+        if tag == "input" and attrs.get("type") == "hidden":
+            self.hidden.setdefault(attrs.get("name") or "", []).append(attrs.get("value") or "")
+        elif tag == "input" and attrs.get("id"):
             self.controls[attrs["id"] or ""] = Control(
                 tag, attrs.get("name"), attrs.get("value") or "", attrs
             )
