@@ -34,9 +34,9 @@ from claim_intake.db.review import (
     read_review,
     reject_claim,
 )
-from claim_intake.db.states import ClaimStatus, EvidenceStatus
+from claim_intake.db.states import ClaimStatus, EvidenceStatus, WriteStatus
 from claim_intake.graph.flow import resume_after_decision
-from claim_intake.graph.save import save_approved
+from claim_intake.graph.save import SaveOutcome, save_approved
 from claim_intake.logging import claim_id_var, log_event
 from claim_intake.ui.forms import (
     FormRejected,
@@ -225,12 +225,17 @@ def reject(
 
 @router.post("/claims/{claim_id}/save")
 def retry_save(claim_id: str, sessions: SessionsDep, claims_system: ClaimsSystemDep) -> Response:
-    """Retry: the same save function, the decision's stored payload, the same key."""
+    """Retry: the same save function, the decision's stored payload, the same
+    key. A decision in `conflict` can never be saved, so it is not tried: one
+    log event with the outcome only, then the claim page (spec 0009, AC-18)."""
     cid = _parse_id(claim_id)
     with _claim_context(cid):
         with sessions() as session:
             view = read_review(session, cid)
         if view.status not in (ClaimStatus.APPROVED, ClaimStatus.SAVED):
             raise NotPendingReview(cid)
-        save_approved(sessions, claims_system, cid)
+        if view.decision is not None and view.decision.write_status is WriteStatus.CONFLICT:
+            log_event(logger, "review.save_outcome", outcome=SaveOutcome.CONFLICT.value)
+        else:
+            save_approved(sessions, claims_system, cid)
     return _to_claim(cid)

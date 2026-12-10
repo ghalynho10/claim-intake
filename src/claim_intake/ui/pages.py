@@ -26,7 +26,13 @@ from claim_intake.claims_system.client import SavedRecord
 from claim_intake.db.claims import FieldView
 from claim_intake.db.queue import NEEDS_ATTENTION, Queue, QueueRow
 from claim_intake.db.review import ReviewView
-from claim_intake.db.states import ClaimStatus, DecisionOutcome, EvidenceStatus, ReviewStatus
+from claim_intake.db.states import (
+    ClaimStatus,
+    DecisionOutcome,
+    EvidenceStatus,
+    ReviewStatus,
+    WriteStatus,
+)
 from claim_intake.fields import CHOICE_VALUES, CLOSE_LOOK_FIELDS, FieldName
 from claim_intake.ui.forms import (
     REJECT_ON,
@@ -110,6 +116,8 @@ QUEUE_ATTENTION_TEXT: dict[ClaimStatus, str] = {
     ClaimStatus.REJECTED: "Decided",
     ClaimStatus.FAILED: "No fields",
 }
+# Spec 0009, AC-16: in place of "Save to retry" when the save can never succeed.
+QUEUE_CONFLICT_TEXT = "Needs an engineer, do not retry"
 
 NOT_FOUND_TITLE = "Claim not found"
 NOT_FOUND_TEXT = (
@@ -142,6 +150,12 @@ SAVE_NOT_FINISHED_TITLE = "Your approval is recorded, but the save did not finis
 SAVE_NOT_FINISHED = (
     "The claims system did not confirm the save. Your 19 approved values are kept. "
     "Retry sends those same values again."
+)
+# Spec 0009, AC-15: a save that can never succeed. No Retry is offered.
+WRITE_CONFLICT_TITLE = "Your approval is recorded, but it cannot be saved"
+WRITE_CONFLICT_TEXT = (
+    "The claims system already holds a different record for this approval, "
+    "so it could not be saved safely. An engineer needs to fix it; retrying will not help."
 )
 SAVED_TITLE = "Saved to the claims system"
 SAVED_TEXT = "The claims system now holds exactly these 19 values, as you approved them."
@@ -205,11 +219,15 @@ def attention_text(count: int) -> str:
     return f"{count} fields need attention"
 
 
-def queue_attention_text(status: ClaimStatus, count: int) -> str:
+def queue_attention_text(
+    status: ClaimStatus, count: int, write_status: WriteStatus | None = None
+) -> str:
     if status is ClaimStatus.PENDING_REVIEW:
         if count == 0:
             return "None"
         return "1 field" if count == 1 else f"{count} fields"
+    if status is ClaimStatus.APPROVED and write_status is WriteStatus.CONFLICT:
+        return QUEUE_CONFLICT_TEXT
     return QUEUE_ATTENTION_TEXT[status]
 
 
@@ -341,7 +359,7 @@ def _queue_row(row: QueueRow) -> QueueRowView:
         reporter_given=bool(reporter),
         status_text=CLAIM_STATUS_TEXT[row.status],
         status_class=f"s-{STATUS_CLASS[row.status]}",
-        attention_text=queue_attention_text(row.status, row.attention),
+        attention_text=queue_attention_text(row.status, row.attention, row.write_status),
         attention_class="attention" if loud else "quiet",
     )
 
@@ -747,14 +765,20 @@ def _decided_page(view: ReviewView, record: SavedRecord | None) -> DecidedPage:
         payload, hash_prefix = view.decision.payload, view.decision.payload_hash[:12]
 
     saved = view.status is ClaimStatus.SAVED
+    approved = view.status is ClaimStatus.APPROVED
+    # Spec 0009, AC-15: a write that can never succeed gets its own notice,
+    # in the failed save's class and role, and no Retry.
+    conflict = view.decision is not None and view.decision.write_status is WriteStatus.CONFLICT
     if saved:
         notice = (SAVED_TITLE, SAVED_TEXT, "b-saved", "status")
-    elif view.status is ClaimStatus.APPROVED:
+    elif approved and conflict:
+        notice = (WRITE_CONFLICT_TITLE, WRITE_CONFLICT_TEXT, "b-unsaved", "alert")
+    elif approved:
         notice = (SAVE_NOT_FINISHED_TITLE, SAVE_NOT_FINISHED, "b-unsaved", "alert")
     else:
         notice = (REJECTED_TITLE, REJECTED_TEXT, "b-rejected", "status")
-    approved = decided is not None and decided.outcome is DecisionOutcome.APPROVED
-    values = _shown_values(view, payload) if approved or record is not None else []
+    decided_approved = decided is not None and decided.outcome is DecisionOutcome.APPROVED
+    values = _shown_values(view, payload) if decided_approved or record is not None else []
     return DecidedPage(
         title=f"Claim {header.short_id} | {APP_NAME}",
         on_queue=False,
@@ -774,7 +798,7 @@ def _decided_page(view: ReviewView, record: SavedRecord | None) -> DecidedPage:
         has_version=saved,
         hash_prefix=hash_prefix,
         has_hash=saved and bool(hash_prefix),
-        can_retry=view.status is ClaimStatus.APPROVED,
+        can_retry=approved and not conflict,
         retry_url=f"{header.url}/save",
         values_title="Saved values" if saved else "Approved values",
         values=values,

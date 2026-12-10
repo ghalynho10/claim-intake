@@ -1,4 +1,5 @@
-"""The claims queue, read from `claim.status` only (spec 0007, AC-1).
+"""The claims queue, read from `claim.status` (spec 0007, AC-1) and, for an
+approved claim, its decision's `write_status` (spec 0009, AC-16).
 
 A LangGraph thread is never counted as work: a thread left paused for any
 reason does not show here, only a claim's status does. Three queries, so the
@@ -12,8 +13,8 @@ from datetime import datetime
 from sqlalchemy import Select, case, func, select
 from sqlalchemy.orm import Session
 
-from claim_intake.db.models import Claim, ExtractedField
-from claim_intake.db.states import ClaimStatus, EvidenceStatus
+from claim_intake.db.models import Claim, ClaimDecision, ExtractedField
+from claim_intake.db.states import ClaimStatus, DecisionOutcome, EvidenceStatus, WriteStatus
 from claim_intake.fields import FieldName
 
 # Every evidence status a reviewer should look at. Defined once: the queue's
@@ -38,13 +39,15 @@ CLOSED_LIMIT = 25
 @dataclass(frozen=True)
 class QueueRow:
     """One claim as the queue lists it. `attention` counts fields whose
-    evidence needs a look; it is 0 for a claim with no fields."""
+    evidence needs a look; it is 0 for a claim with no fields. `write_status`
+    is the approved decision's for the claim's current version, if any."""
 
     id: uuid.UUID
     status: ClaimStatus
     created_at: datetime
     reporter_name: str | None
     attention: int
+    write_status: WriteStatus | None
 
 
 @dataclass(frozen=True)
@@ -54,7 +57,7 @@ class Queue:
     closed_total: int
 
 
-def _rows_query() -> Select[uuid.UUID, ClaimStatus, datetime, str | None, int]:
+def _rows_query() -> Select[uuid.UUID, ClaimStatus, datetime, str | None, int, WriteStatus | None]:
     reporter = (
         select(ExtractedField.value)
         .where(
@@ -72,7 +75,16 @@ def _rows_query() -> Select[uuid.UUID, ClaimStatus, datetime, str | None, int]:
         )
         .scalar_subquery()
     )
-    return select(Claim.id, Claim.status, Claim.created_at, reporter, attention)
+    write_status = (
+        select(ClaimDecision.write_status)
+        .where(
+            ClaimDecision.claim_id == Claim.id,
+            ClaimDecision.claim_version == Claim.version,
+            ClaimDecision.outcome == DecisionOutcome.APPROVED,
+        )
+        .scalar_subquery()
+    )
+    return select(Claim.id, Claim.status, Claim.created_at, reporter, attention, write_status)
 
 
 def read_queue(session: Session) -> Queue:

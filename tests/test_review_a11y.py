@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from claim_intake.claims_system.client import PostgresClaimsSystem
 from claim_intake.claims_system.fake import FailingClaimsSystem
 from claim_intake.db.models import Claim
+from claim_intake.db.review import approve_claim, mark_conflict
 from claim_intake.db.states import ClaimStatus
 from claim_intake.fields import FieldName
 from claim_intake.ui.labels import FIELD_LABELS
@@ -216,3 +217,19 @@ def test_the_stale_page_meets_the_same_basics(
         f"/claims/{claim_id}",
         "/claims",
     ]
+
+
+def test_the_conflict_page_meets_the_same_basics(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
+    """Spec 0009, AC-15: the conflict notice is words in an alert, no Retry."""
+    claim_id = make_pending_claim(db_session)
+    approval = approve_claim(db_session, claim_id, "Dana", {}, seen_version=1)
+    mark_conflict(db_session, approval.decision_id)
+    db_session.flush()
+
+    page = _assert_basics(no_graph_client.get(f"/claims/{claim_id}").text)
+
+    assert "cannot be saved" in page.text_by_id["main"]
+    assert not any(b.attrs.get("type") == "submit" for b in page.buttons)
+    assert page.forms == []
