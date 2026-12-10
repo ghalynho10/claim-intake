@@ -1,6 +1,11 @@
 """Bootstrap and migrate: schemas, roles, grants, checkpoint tables."""
 
+import importlib.util
+import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from types import ModuleType
 
 import psycopg
 import pytest
@@ -13,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from claim_intake.config import MigrateSettings
 from claim_intake.db import migrate
+from claim_intake.db.states import WriteStatus
 from claim_intake.db.urls import database_name, username, with_database
 
 PYPROJECT = Path(__file__).resolve().parent.parent / "pyproject.toml"
@@ -276,3 +282,111 @@ def test_citation_index_covers_document_and_start(engine: Engine) -> None:
             text("SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_citation_document_id'")
         ).scalar_one()
     assert definition.endswith("(document_id, start_position)")
+
+
+# --- Spec 0009: the `conflict` write state, migration 0003 ---------------------
+
+WRITE_STATUS_CHECK = "ck_claim_decision_write_status"
+
+
+def _migration_0003() -> ModuleType:
+    path = PYPROJECT.parent / "migrations" / "versions" / "0003_write_status_conflict.py"
+    spec = importlib.util.spec_from_file_location("migration_0003", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _check_values(conn: psycopg.Connection[tuple[object, ...]]) -> list[str]:
+    """The values the live write_status CHECK allows, from the catalog."""
+    row = conn.execute(
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = %s",
+        (WRITE_STATUS_CHECK,),
+    ).fetchone()
+    assert row is not None
+    return re.findall(r"'([a-z_]+)'::", str(row[0]))
+
+
+def test_the_write_status_enum_and_migration_0003_agree(
+    migrate_settings: MigrateSettings, engine: Engine
+) -> None:
+    """The model's CHECK comes from `WriteStatus`; the migration writes its own
+    list. They must name the same values, and so must the live database."""
+    enum_values = [status.value for status in WriteStatus]
+    migration = _migration_0003()
+    assert list(migration.NEW_VALUES) == enum_values
+    assert list(migration.OLD_VALUES) == [v for v in enum_values if v != "conflict"]
+    assert migration.CONSTRAINT == WRITE_STATUS_CHECK
+    with psycopg.connect(migrate_settings.migrate_database_url) as conn:
+        assert _check_values(conn) == enum_values
+
+
+@contextmanager
+def _throwaway_database(migrate_settings: MigrateSettings, suffix: str) -> Iterator[str]:
+    """A database of its own, migrated to head, dropped after; yields the owner URL."""
+    test_db = database_name(migrate_settings.database_url)
+    name = test_db.removesuffix("_test") + f"_{suffix}_test"
+    settings = MigrateSettings(
+        _env_file=None,
+        database_url=with_database(migrate_settings.database_url, name),
+        migrate_database_url=with_database(migrate_settings.migrate_database_url, name),
+        admin_database_url=migrate_settings.admin_database_url,
+        log_level="WARNING",
+    )
+    drop = sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name))
+    with psycopg.connect(settings.admin_database_url, autocommit=True) as admin:
+        admin.execute(drop)
+    try:
+        migrate.run(settings, pyproject=PYPROJECT)
+        yield settings.migrate_database_url
+    finally:
+        with psycopg.connect(settings.admin_database_url, autocommit=True) as admin:
+            admin.execute(drop)
+
+
+_CONFLICT_ROW = """
+WITH c AS (INSERT INTO claim (status) VALUES ('approved') RETURNING id)
+INSERT INTO claim_decision
+    (claim_id, claim_version, outcome, payload, payload_hash, write_status, reviewer_name)
+SELECT id, 1, 'approved', '{}', 'h', %s, 'R' FROM c
+"""
+
+
+def _revision(owner_url: str) -> str:
+    with psycopg.connect(owner_url) as conn:
+        row = conn.execute("SELECT version_num FROM alembic_version").fetchone()
+    assert row is not None
+    return str(row[0])
+
+
+def test_the_0003_downgrade_refuses_while_a_conflict_row_exists(
+    migrate_settings: MigrateSettings,
+) -> None:
+    with _throwaway_database(migrate_settings, "downgrade") as owner_url:
+        config = _alembic_config(owner_url)
+        with psycopg.connect(owner_url, autocommit=True) as conn:
+            conn.execute(_CONFLICT_ROW, ("conflict",))
+
+        with pytest.raises(RuntimeError, match="write_status 'conflict'"):
+            command.downgrade(config, "0002")
+        # Transactional DDL: nothing moved.
+        assert _revision(owner_url) == "0003"
+        with psycopg.connect(owner_url) as conn:
+            assert "conflict" in _check_values(conn)
+
+        with psycopg.connect(owner_url, autocommit=True) as conn:
+            conn.execute("DELETE FROM claim_decision")
+        command.downgrade(config, "0002")
+        assert _revision(owner_url) == "0002"
+        with psycopg.connect(owner_url, autocommit=True) as conn:
+            assert _check_values(conn) == ["pending", "written", "stale"]
+            with pytest.raises(psycopg.errors.CheckViolation) as caught:
+                conn.execute(_CONFLICT_ROW, ("conflict",))
+            assert caught.value.diag.constraint_name == WRITE_STATUS_CHECK
+
+        command.upgrade(config, "head")
+        assert _revision(owner_url) == "0003"
+        with psycopg.connect(owner_url, autocommit=True) as conn:
+            assert _check_values(conn) == [status.value for status in WriteStatus]
+            conn.execute(_CONFLICT_ROW, ("conflict",))

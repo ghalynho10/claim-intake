@@ -375,3 +375,15 @@ def mark_saved(session: Session, decision_id: uuid.UUID, claim_id: uuid.UUID) ->
         .where(Claim.id == claim_id, Claim.status == ClaimStatus.APPROVED)
         .values(status=ClaimStatus.SAVED)
     )
+
+
+def mark_conflict(session: Session, decision_id: uuid.UUID) -> None:
+    """The decision to `conflict` (spec 0009, AC-13, AC-14), in its own
+    transaction after the failed save rolled back, guarded on `pending`. It
+    locks only the decision and touches no claim row, so it cannot deadlock
+    with the claim first lock order."""
+    session.execute(
+        update(ClaimDecision)
+        .where(ClaimDecision.id == decision_id, ClaimDecision.write_status == WriteStatus.PENDING)
+        .values(write_status=WriteStatus.CONFLICT)
+    )

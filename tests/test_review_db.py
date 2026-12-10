@@ -36,6 +36,7 @@ from review_helpers import (
     field_rows,
     log_rows,
     make_pending_claim,
+    record_count,
     records,
 )
 
@@ -263,14 +264,17 @@ def test_save_writes_nothing_once_the_claim_has_left_approved(
 
 
 @pytest.mark.parametrize("conflict", ["same_key_other_hash", "same_version_other_key"])
-def test_a_claims_system_conflict_fails_the_save_and_keeps_the_approval(
+def test_a_claims_system_conflict_marks_the_decision_conflict(
     db_session: Session,
     sessions: sessionmaker[Session],
     app_log: LogCollector,
     conflict: str,
 ) -> None:
-    """covers: AC-7. Both conflicts return FAILED, never a silent success, and
-    the log names the error class only."""
+    """covers: spec 0005 AC-7, replaced by spec 0009 AC-13 and AC-14. Both
+    conflicts roll the save back, write no second record, and end the decision
+    in `conflict` (committed) with the outcome `conflict`, never a silent
+    success and no longer `failed`. The log names the error class only, and a
+    later save finds nothing to write."""
     claim_id = make_pending_claim(db_session)
     approval = approve_claim(db_session, claim_id, "Dana", {}, seen_version=1)
     other = build_payload(dict.fromkeys(FieldName, "someone else's value"))
@@ -281,18 +285,27 @@ def test_a_claims_system_conflict_fails_the_save_and_keeps_the_approval(
     else:
         # This claim version already has a record, under some other key.
         squatter = NewRecord(claim_id, 1, other, payload_hash(other), "another-key")
-        expected_error, own_records = "ClaimsSystemError", 1
+        expected_error, own_records = "RecordAlreadyExists", 1
     PostgresClaimsSystem().write(db_session, squatter)
     db_session.flush()
+    total = record_count(db_session)
 
-    assert save_approved(sessions, PostgresClaimsSystem(), claim_id) is SaveOutcome.FAILED
+    assert save_approved(sessions, PostgresClaimsSystem(), claim_id) is SaveOutcome.CONFLICT
 
     assert claim_row(db_session, claim_id).status is ClaimStatus.APPROVED
     [decision] = decisions(db_session, claim_id)
-    assert decision.write_status is WriteStatus.PENDING
+    assert decision.write_status is WriteStatus.CONFLICT
     assert len(records(db_session, claim_id)) == own_records
+    assert record_count(db_session) == total
     [outcome] = app_log.events("review.save_outcome")
-    assert outcome.event_data == {"outcome": "failed", "error_type": expected_error}
+    assert outcome.event_data == {"outcome": "conflict", "error_type": expected_error}
+
+    assert save_approved(sessions, PostgresClaimsSystem(), claim_id) is (
+        SaveOutcome.NOTHING_TO_SAVE
+    )
+    assert record_count(db_session) == total
+    [decision] = decisions(db_session, claim_id)
+    assert decision.write_status is WriteStatus.CONFLICT
 
 
 # --- two approvals at once (AC-6) -------------------------------------------

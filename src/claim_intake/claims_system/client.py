@@ -15,7 +15,7 @@ from typing import Protocol
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from claim_intake.claims_system.models import ClaimRecord
@@ -36,6 +36,29 @@ class IdempotencyConflict(ClaimsSystemError):
 
     def __init__(self) -> None:
         super().__init__("idempotency key already used with a different payload")
+
+
+# The pinned name of the one record per claim version rule (spec 0002).
+CLAIM_VERSION_UNIQUE = "uq_claim_record_claim_id"
+
+
+class RecordAlreadyExists(ClaimsSystemError):
+    """A record already holds this claim and version under another key
+    (spec 0009, AC-14). Like `IdempotencyConflict`, it can never succeed."""
+
+    def __init__(self) -> None:
+        super().__init__("a record already holds this claim version under another key")
+
+
+def _is_claim_version_taken(error: SQLAlchemyError) -> bool:
+    """Read the constraint name from the database error's diagnostics, never
+    its message."""
+    diag = getattr(getattr(error, "orig", None), "diag", None)
+    return (
+        isinstance(error, IntegrityError)
+        and diag is not None
+        and diag.constraint_name == CLAIM_VERSION_UNIQUE
+    )
 
 
 class WriteResult(StrEnum):
@@ -77,7 +100,8 @@ class PostgresClaimsSystem:
     def write(self, session: Session, record: NewRecord) -> WriteResult:
         """Insert once per key. A collision on (claim_id, claim_version) under a
         different key is not covered by the ON CONFLICT clause, so it raises
-        and is wrapped as `ClaimsSystemError`, never a silent no op."""
+        `RecordAlreadyExists`, never a silent no op. Any other database error
+        is a plain `ClaimsSystemError`."""
         try:
             inserted = session.execute(
                 insert(ClaimRecord)
@@ -99,6 +123,8 @@ class PostgresClaimsSystem:
                 )
             ).scalar_one()
         except SQLAlchemyError as error:
+            if _is_claim_version_taken(error):
+                raise RecordAlreadyExists() from error
             raise ClaimsSystemError() from error
         if stored_hash != record.payload_hash:
             raise IdempotencyConflict()
