@@ -15,8 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from claim_intake.claims_system.client import ClaimsSystemClient, ClaimsSystemError, NewRecord
-from claim_intake.db.claims import claim_status
-from claim_intake.db.review import lock_decision, mark_saved
+from claim_intake.db.review import lock_claim_and_decision, mark_saved
 from claim_intake.db.states import ClaimStatus, WriteStatus
 from claim_intake.logging import log_event
 
@@ -31,16 +30,24 @@ class SaveOutcome(StrEnum):
 
 
 def _save(session: Session, client: ClaimsSystemClient, claim_id: uuid.UUID) -> SaveOutcome:
-    decision = lock_decision(session, claim_id)
-    if decision is None:
+    # Every check reads the locked rows, so a save that waited behind another
+    # save or a version bump sees what that one did (spec 0009, AC-8).
+    locked = lock_claim_and_decision(session, claim_id)
+    if locked is None or locked.decision is None:
         return SaveOutcome.NOTHING_TO_SAVE
+    decision = locked.decision
     if decision.write_status == WriteStatus.WRITTEN:
         return SaveOutcome.ALREADY_SAVED
-    # Read after the lock, so a save that waited sees the one before it.
-    if decision.write_status != WriteStatus.PENDING or (
-        claim_status(session, claim_id) != ClaimStatus.APPROVED
+    # The decision lookup already uses the current version; the version check
+    # is explicit so the contract holds if that lookup ever changes.
+    if (
+        decision.write_status != WriteStatus.PENDING
+        or locked.status != ClaimStatus.APPROVED
+        or decision.claim_version != locked.version
     ):
         return SaveOutcome.NOTHING_TO_SAVE
+    # The decision's own payload and hash, built once at the approval and
+    # never updated, so the hash is not recomputed here.
     client.write(
         session,
         NewRecord(

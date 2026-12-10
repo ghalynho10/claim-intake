@@ -268,7 +268,8 @@ def _approved_decision(
         ClaimDecision.outcome == DecisionOutcome.APPROVED,
     )
     if lock:
-        query = query.with_for_update()
+        # FOR NO KEY UPDATE: the save changes no key column (spec 0009).
+        query = query.with_for_update(key_share=True)
     row = session.execute(query).scalar_one_or_none()
     if row is None or row.payload is None or row.payload_hash is None or row.write_status is None:
         return None
@@ -282,15 +283,32 @@ def _approved_decision(
     )
 
 
-def lock_decision(session: Session, claim_id: uuid.UUID) -> ApprovedDecision | None:
-    """The approved decision for the claim's current version, locked `FOR UPDATE`
-    so two saves of one claim run one after the other. None if there is none."""
-    version = session.execute(
-        select(Claim.version).where(Claim.id == claim_id)
-    ).scalar_one_or_none()
-    if version is None:
+@dataclass(frozen=True)
+class LockedClaim:
+    """The claim's status and version and its approved decision, read under
+    the save's locks, so every save decision comes from these rows."""
+
+    status: ClaimStatus
+    version: int
+    decision: ApprovedDecision | None
+
+
+def lock_claim_and_decision(session: Session, claim_id: uuid.UUID) -> LockedClaim | None:
+    """The save's locks, in the one lock order (spec 0009, The save, step 1):
+    the claim row, then the approved decision for its current version, both
+    `FOR NO KEY UPDATE`. That still conflicts with the approve's and a version
+    bump's `UPDATE` of the claim, so two saves, or a save and a bump, run one
+    after the other, but it does not block inserts into tables that reference
+    the claim (AC-9); `FOR UPDATE` would. None if there is no such claim."""
+    claim = session.execute(
+        select(Claim.status, Claim.version)
+        .where(Claim.id == claim_id)
+        .with_for_update(key_share=True)
+    ).one_or_none()
+    if claim is None:
         return None
-    return _approved_decision(session, claim_id, version, lock=True)
+    status, version = claim
+    return LockedClaim(status, version, _approved_decision(session, claim_id, version, lock=True))
 
 
 @dataclass(frozen=True)

@@ -348,7 +348,7 @@ def test_two_approvals_at_once_make_one_decision(
 
 class _SlowClaimsSystem(PostgresClaimsSystem):
     """Holds the save transaction open after the insert, so the other save
-    reaches `lock_decision` while this one still owns the lock."""
+    reaches `lock_claim_and_decision` while this one still owns the locks."""
 
     def write(self, session: Session, record: NewRecord) -> WriteResult:
         result = super().write(session, record)
@@ -358,7 +358,7 @@ class _SlowClaimsSystem(PostgresClaimsSystem):
 
 def test_two_saves_at_once_write_one_record(engine: Engine, committed_claim: uuid.UUID) -> None:
     """The graph's save and a Retry (or two Retries) racing on one approved claim:
-    the second waits on `FOR UPDATE`, then sees the decision written. Without the
+    the second waits on `FOR NO KEY UPDATE`, then sees the decision written. Without the
     lock both would report SAVED off the idempotent insert."""
     with Session(engine) as session, session.begin():
         approve_claim(session, committed_claim, "Dana", {}, seen_version=1)
