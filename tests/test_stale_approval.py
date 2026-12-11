@@ -40,6 +40,7 @@ def test_the_page_carries_the_version_it_was_drawn_at(
     no_graph_client: TestClient, db_session: Session
 ) -> None:
     """AC-1: the hidden field is the claim's version, not a constant."""
+    # covers: spec 0009 AC-1
     claim_id = make_pending_claim(db_session)
     bump_version(db_session, claim_id)
     bump_version(db_session, claim_id)
@@ -54,6 +55,7 @@ def test_a_stale_form_at_pending_review_writes_nothing(
     no_graph_client: TestClient, db_session: Session, action: str
 ) -> None:
     """AC-5: opened at version 1, the claim moves to version 2 and back to review."""
+    # covers: spec 0009 AC-5
     claim_id = make_pending_claim(db_session)
     form = page_form(no_graph_client, claim_id)
     assert form["claim_version"] == "1"
@@ -75,6 +77,7 @@ def test_a_stale_form_wins_over_field_and_name_errors(
     no_graph_client: TestClient, db_session: Session, action: str
 ) -> None:
     """AC-4: a 422 refill only ever happens at the current version."""
+    # covers: spec 0009 AC-4
     claim_id = make_pending_claim(db_session)
     form = page_form(no_graph_client, claim_id, reviewer="")
     form["f_policy_number"] = ""
@@ -91,6 +94,31 @@ def test_a_stale_form_wins_over_field_and_name_errors(
 
 
 @pytest.mark.parametrize("action", ["approve", "reject"])
+def test_the_same_broken_form_at_the_current_version_is_the_422(
+    no_graph_client: TestClient, db_session: Session, action: str
+) -> None:
+    """The contrast for the test above: drawn after the bump, the same errors
+    give the refilled 422, so only the stale version chose the 409 there."""
+    # covers: spec 0009 AC-4
+    claim_id = make_pending_claim(db_session)
+    bump_version(db_session, claim_id)
+    form = page_form(no_graph_client, claim_id, reviewer="")
+    assert form["claim_version"] == "2"
+    form["f_policy_number"] = ""
+    form["f_injuries_reported"] = "Perhaps"
+    before = written_state(db_session, claim_id)
+
+    response = no_graph_client.post(f"/claims/{claim_id}/{action}", data=form)
+
+    assert response.status_code == 422
+    assert STALE_TITLE not in response.text
+    page = Page(response.text)
+    assert "#reviewer_name" in [href for href, _ in page.summary_links]
+    assert page.hidden["claim_version"] == ["2"]
+    assert written_state(db_session, claim_id) == before
+
+
+@pytest.mark.parametrize("action", ["approve", "reject"])
 @pytest.mark.parametrize(
     "status",
     [ClaimStatus.EXTRACTING, ClaimStatus.SAVED, ClaimStatus.REJECTED, ClaimStatus.APPROVED],
@@ -99,6 +127,7 @@ def test_a_stale_form_gets_the_stale_page_whatever_the_status(
     no_graph_client: TestClient, db_session: Session, action: str, status: ClaimStatus
 ) -> None:
     """AC-6: `extracting` is the claim reopened by a new document."""
+    # covers: spec 0009 AC-6
     claim_id = make_pending_claim(db_session)
     form = page_form(no_graph_client, claim_id)
     bump_version(db_session, claim_id, to=status)
@@ -115,6 +144,7 @@ def test_a_form_from_the_future_is_stale_too(
     no_graph_client: TestClient, db_session: Session
 ) -> None:
     """Any valid version that is not the current one, higher included."""
+    # covers: spec 0009 AC-4, AC-5
     claim_id = make_pending_claim(db_session)
     form = page_form(no_graph_client, claim_id)
     form["claim_version"] = "2"
@@ -130,6 +160,7 @@ def test_the_new_version_can_still_be_approved(
 ) -> None:
     """The stale page sends the reviewer back to the claim, whose page now
     carries the new version and approves as usual."""
+    # covers: spec 0009 AC-1, AC-5
     claim_id = make_pending_claim(db_session)
     bump_version(db_session, claim_id)
     form = page_form(no_graph_client, claim_id)
@@ -148,6 +179,7 @@ def test_the_new_version_can_still_be_approved(
 @pytest.mark.parametrize("decide", ["approve", "reject"])
 def test_the_guarded_update_refuses_a_stale_version(db_session: Session, decide: str) -> None:
     """The route's early check only picks the page: the UPDATE is the guard."""
+    # covers: spec 0009 AC-5
     claim_id = make_pending_claim(db_session)
     bump_version(db_session, claim_id)
     before = written_state(db_session, claim_id)
@@ -198,6 +230,7 @@ def test_an_approve_that_waited_behind_a_bump_is_stale(
     """The bump holds the claim row lock; the approve, already past the
     route's checks at version 1, blocks on its UPDATE, then re-checks after
     the bump commits and finds version 2."""
+    # covers: spec 0009 AC-5
     outcome: list[str] = []
 
     def approve() -> None:
@@ -230,6 +263,7 @@ def test_a_bump_after_the_approve_commits_marks_its_decision_stale(
     """The other order: the approve wins, the bump then marks its pending
     decision `stale` in the same transaction (the helper does what feature 12
     will). Guards the helper itself."""
+    # guards the helper behind spec 0009 AC-5, AC-6 and AC-8; no criterion of its own
     with Session(engine) as session, session.begin():
         approve_claim(session, committed_claim, "Dana", {}, seen_version=1)
     with Session(engine) as session, session.begin():

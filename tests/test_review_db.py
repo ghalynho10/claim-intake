@@ -156,6 +156,7 @@ def test_a_failed_log_insert_rolls_the_whole_approval_back(
 def test_save_writes_the_decision_once(
     db_session: Session, sessions: sessionmaker[Session]
 ) -> None:
+    # covers: spec 0009 AC-10 (one after the other), AC-11
     claim_id = make_pending_claim(db_session)
     approval = approve_claim(db_session, claim_id, "Dana", {}, seen_version=1)
 
@@ -373,6 +374,7 @@ def test_two_saves_at_once_write_one_record(engine: Engine, committed_claim: uui
     """The graph's save and a Retry (or two Retries) racing on one approved claim:
     the second waits on `FOR NO KEY UPDATE`, then sees the decision written. Without the
     lock both would report SAVED off the idempotent insert."""
+    # covers: spec 0009 AC-10 (at the same time)
     with Session(engine) as session, session.begin():
         approve_claim(session, committed_claim, "Dana", {}, seen_version=1)
     each_own_session = sessionmaker(engine, expire_on_commit=False)

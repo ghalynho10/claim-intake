@@ -55,6 +55,7 @@ def _notice(html: str) -> tuple[str, dict[str, str | None]]:
 def test_a_conflict_says_it_needs_an_engineer_and_offers_no_retry(
     no_graph_client: TestClient, db_session: Session
 ) -> None:
+    # covers: spec 0009 AC-15
     claim_id = _approved(db_session, conflict=True)
 
     html = no_graph_client.get(f"/claims/{claim_id}").text
@@ -74,6 +75,7 @@ def test_a_pending_save_still_offers_retry(
     no_graph_client: TestClient, db_session: Session
 ) -> None:
     """The contrast case: a save that did not finish still gets Retry."""
+    # covers: spec 0009 AC-15 (the contrast)
     claim_id = _approved(db_session, conflict=False)
 
     html = no_graph_client.get(f"/claims/{claim_id}").text
@@ -88,6 +90,7 @@ def test_an_approval_whose_save_conflicts_lands_on_the_conflict_page(
 ) -> None:
     """End to end through the route: the claim version already has a record
     under another key, so the save after the approval ends in `conflict`."""
+    # covers: spec 0009 AC-14, AC-15
     claim_id = make_pending_claim(db_session)
     other = build_payload(dict.fromkeys(FieldName, "someone else's value"))
     squatter = NewRecord(claim_id, 1, other, payload_hash(other), "another-key")
@@ -115,6 +118,7 @@ def test_an_approval_whose_save_conflicts_lands_on_the_conflict_page(
 def test_retry_on_a_conflict_tries_no_save(
     intake: IntakeFactory, db_session: Session, app_log: LogCollector
 ) -> None:
+    # covers: spec 0009 AC-18
     client = FailingClaimsSystem(PostgresClaimsSystem(), failures=0)
     app = intake(claims_system=client)
     claim_id = _approved(db_session, conflict=True)
@@ -133,6 +137,7 @@ def test_retry_on_a_conflict_tries_no_save(
 
 
 def test_retry_on_a_pending_save_still_saves(intake: IntakeFactory, db_session: Session) -> None:
+    # covers: spec 0009 AC-18 (the contrast)
     client = FailingClaimsSystem(PostgresClaimsSystem(), failures=0)
     app = intake(claims_system=client)
     claim_id = _approved(db_session, conflict=False)
@@ -154,6 +159,7 @@ def _queue_row(html: str, claim_id: uuid.UUID) -> str:
 def test_the_queue_labels_a_conflict_and_keeps_save_to_retry_for_the_rest(
     no_graph_client: TestClient, db_session: Session
 ) -> None:
+    # covers: spec 0009 AC-16
     conflicted = _approved(db_session, conflict=True)
     pending = _approved(db_session, conflict=False)
 
@@ -166,6 +172,7 @@ def test_the_queue_labels_a_conflict_and_keeps_save_to_retry_for_the_rest(
 
 
 def test_the_conflict_label_needs_an_approved_claim() -> None:
+    # covers: spec 0009 AC-16
     assert queue_attention_text(ClaimStatus.APPROVED, 0, WriteStatus.CONFLICT) == (
         QUEUE_CONFLICT_TEXT
     )

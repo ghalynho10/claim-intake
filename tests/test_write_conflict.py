@@ -5,17 +5,26 @@ AC-14), on real Postgres. The two conflict cases themselves are in
 import uuid
 
 import pytest
+from sqlalchemy import Engine, delete
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from claim_intake.claims_system.client import NewRecord, PostgresClaimsSystem
+from claim_intake.claims_system.models import ClaimRecord
 from claim_intake.db.review import approve_claim, mark_conflict
-from claim_intake.db.states import WriteStatus
+from claim_intake.db.states import ClaimStatus, WriteStatus
 from claim_intake.fields import FieldName
 from claim_intake.graph.save import SaveOutcome, save_approved
 from claim_intake.payload import build_payload, payload_hash
 from conftest import LogCollector
-from review_helpers import decisions, make_pending_claim, record_count
+from review_helpers import (
+    claim_row,
+    decisions,
+    delete_claim,
+    make_pending_claim,
+    record_count,
+    records,
+)
 
 MARKER = "conflict-marking-failure-5b2e"
 
@@ -40,6 +49,7 @@ def test_a_failed_marking_is_failed_and_the_next_save_heals(
     """If the conflict cannot be recorded, the outcome is `failed` and the
     decision stays `pending`; the next save meets the conflict again and
     records it."""
+    # covers: spec 0009 AC-13
     claim_id = _approved_with_a_squatter(db_session)
 
     def failing_mark(session: Session, decision_id: uuid.UUID) -> None:
@@ -68,6 +78,7 @@ def test_a_failed_marking_is_failed_and_the_next_save_heals(
 def test_the_conflict_log_carries_no_key_hash_or_value(
     db_session: Session, sessions: sessionmaker[Session], app_log: LogCollector
 ) -> None:
+    # covers: spec 0009 AC-13 (the log names the error class only)
     claim_id = _approved_with_a_squatter(db_session)
     [decision] = decisions(db_session, claim_id)
 
@@ -85,6 +96,7 @@ def test_the_conflict_log_carries_no_key_hash_or_value(
 def test_mark_conflict_moves_only_a_pending_decision(
     db_session: Session, status: WriteStatus
 ) -> None:
+    # covers: spec 0009 AC-13 (guarded on `write_status = 'pending'`)
     claim_id = make_pending_claim(db_session)
     approve_claim(db_session, claim_id, "Dana", {}, seen_version=1)
     [decision] = decisions(db_session, claim_id)
@@ -100,7 +112,49 @@ def test_mark_conflict_moves_only_a_pending_decision(
 def test_a_conflict_leaves_other_records_alone(
     db_session: Session, sessions: sessionmaker[Session]
 ) -> None:
+    # covers: spec 0009 AC-13 (no second record)
     claim_id = _approved_with_a_squatter(db_session)
     before = record_count(db_session)
     save_approved(sessions, PostgresClaimsSystem(), claim_id)
     assert record_count(db_session) == before
+
+
+@pytest.mark.parametrize("conflict", ["same_key_other_hash", "same_version_other_key"])
+def test_the_conflict_state_is_committed_after_the_save_rolls_back(
+    engine: Engine, conflict: str
+) -> None:
+    """With real commits, not the savepoints the other tests share: the save's
+    own transaction rolls back, and `conflict` is still there for a session
+    that opens afterwards, so it was committed on its own."""
+    # covers: spec 0009 AC-13 (same key, other hash), AC-14 (same version, other key)
+    other = build_payload(dict.fromkeys(FieldName, "someone else's value"))
+    with Session(engine) as session:
+        claim_id = make_pending_claim(session)
+        approval = approve_claim(session, claim_id, "Dana", {}, seen_version=1)
+        if conflict == "same_key_other_hash":
+            squatter_claim, key = uuid.uuid4(), str(approval.decision_id)
+        else:
+            squatter_claim, key = claim_id, "another-key"
+        PostgresClaimsSystem().write(
+            session, NewRecord(squatter_claim, 1, other, payload_hash(other), key)
+        )
+        session.commit()
+    each_own_session = sessionmaker(engine, expire_on_commit=False)
+    try:
+        assert save_approved(each_own_session, PostgresClaimsSystem(), claim_id) is (
+            SaveOutcome.CONFLICT
+        )
+        with Session(engine) as fresh:
+            [decision] = decisions(fresh, claim_id)
+            assert decision.write_status is WriteStatus.CONFLICT
+            assert claim_row(fresh, claim_id).status is ClaimStatus.APPROVED
+            assert len(records(fresh, squatter_claim)) == 1
+            assert len(records(fresh, claim_id)) == (1 if squatter_claim == claim_id else 0)
+        assert save_approved(each_own_session, PostgresClaimsSystem(), claim_id) is (
+            SaveOutcome.NOTHING_TO_SAVE
+        )
+    finally:
+        with Session(engine) as session:
+            session.execute(delete(ClaimRecord).where(ClaimRecord.claim_id == squatter_claim))
+            delete_claim(session, claim_id)
+            session.commit()

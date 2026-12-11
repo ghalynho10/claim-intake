@@ -58,6 +58,7 @@ UUID_TEXT = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 
 
 def test_the_payload_is_the_19_names_in_field_order_with_empty_as_null() -> None:
+    # covers: spec 0009 AC-12
     payload = build_payload(VALUES)
     assert list(payload) == [name.value for name in FieldName]
     assert payload["vehicle_model"] is None  # sent empty
@@ -66,10 +67,12 @@ def test_the_payload_is_the_19_names_in_field_order_with_empty_as_null() -> None
 
 
 def test_the_hash_of_a_fixed_payload_is_the_fixed_vector() -> None:
+    # covers: spec 0009 AC-12
     assert payload_hash(build_payload(VALUES)) == HASH_VECTOR
 
 
 def test_the_hash_is_the_sha256_of_the_rfc_8785_text() -> None:
+    # covers: spec 0009 AC-12
     assert hashlib.sha256(CANONICAL.encode("utf-8")).hexdigest() == HASH_VECTOR
     assert payload_hash(build_payload(VALUES)) == (
         hashlib.sha256(CANONICAL.encode("utf-8")).hexdigest()
@@ -79,6 +82,7 @@ def test_the_hash_is_the_sha256_of_the_rfc_8785_text() -> None:
 def test_the_key_is_the_decision_id_as_text(
     db_session: Session, sessions: sessionmaker[Session]
 ) -> None:
+    # covers: spec 0009 AC-12
     claim_id = make_pending_claim(db_session)
     approval = approve_claim(db_session, claim_id, "Dana", {}, seen_version=1)
 
@@ -95,6 +99,7 @@ def test_the_saved_record_equals_the_decision(
 ) -> None:
     """AC-11: version, payload and hash are the decision's, and the hash equals
     the one recomputed from the payload as the claims system stores it."""
+    # covers: spec 0009 AC-11
     claim_id = make_pending_claim(db_session)
     approve_claim(db_session, claim_id, "Dana", {FieldName.VEHICLE_MAKE: "Škoda"}, seen_version=1)
 

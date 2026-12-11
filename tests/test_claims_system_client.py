@@ -58,6 +58,7 @@ def test_read_of_a_missing_record_is_none(db_session: Session) -> None:
 
 
 def test_same_key_and_hash_succeeds_once(db_session: Session) -> None:
+    # covers: spec 0009 AC-10 (the client alone)
     client = PostgresClaimsSystem()
     record = _record(uuid.uuid4())
 
@@ -90,6 +91,7 @@ def test_second_record_for_one_version_under_another_key_raises(db_session: Sess
 
 def test_any_other_database_error_stays_a_plain_claims_system_error(db_session: Session) -> None:
     """A version below 1 breaks a CHECK, not the unique rule: not a conflict."""
+    # covers: spec 0009 AC-14 (only the pinned constraint name is a conflict)
     record = _record(uuid.uuid4())
     broken = NewRecord(record.claim_id, 0, record.payload, record.payload_hash, "k0")
 

@@ -40,8 +40,10 @@ BAD_VERSIONS: list[list[str] | None] = [
     ["+7"],
     [" 7"],
     ["7 "],
+    ["7\n"],  # `int()` and a `$` anchored regex both accept it
     ["01"],
     ["1_0"],
+    ["1.0"],
     [chr(0x0661)],  # ARABIC-INDIC DIGIT ONE
     [chr(0xFF11)],  # FULLWIDTH DIGIT ONE
     ["seven"],
@@ -66,11 +68,13 @@ def _items(version: list[str] | None) -> list[tuple[str, str]]:
 
 @pytest.mark.parametrize("version", BAD_VERSIONS)
 def test_a_bad_version_is_none(version: list[str] | None) -> None:
+    # covers: spec 0009 AC-2
     assert parse_claim_version(_items(version)) is None
 
 
 @pytest.mark.parametrize(("sent", "expected"), [("1", 1), ("42", 42), ("2147483647", 2147483647)])
 def test_a_good_version_is_its_number(sent: str, expected: int) -> None:
+    # covers: spec 0009 AC-2 (the top of the column's range still parses)
     assert parse_claim_version(_items([sent])) == expected
     review = parse_review_form(_items([sent]), set(FOUND), {})
     assert isinstance(review, ReviewForm) and review.claim_version == expected
@@ -83,6 +87,7 @@ def test_both_forms_give_the_fixed_error_first_and_never_refill_the_version(
     version: list[str] | None,
 ) -> None:
     """AC-3: one fixed message, targeting the heading, before any box error."""
+    # covers: spec 0009 AC-2, AC-3
     for result in (
         parse_review_form(_items(version), set(FOUND), {}),
         parse_reject_form(_items(version)),
@@ -94,6 +99,7 @@ def test_both_forms_give_the_fixed_error_first_and_never_refill_the_version(
 
 
 def test_the_version_error_comes_before_the_field_and_name_errors() -> None:
+    # covers: spec 0009 AC-3
     items = [(k, v) for k, v in _items(None) if k != "reviewer_name"]
     items = [(k, "" if k == field_key(FieldName.POLICY_NUMBER) else v) for k, v in items]
     result = parse_review_form(items, set(FOUND), {})
@@ -111,6 +117,7 @@ def test_the_version_error_comes_before_the_field_and_name_errors() -> None:
 def test_the_one_form_carries_the_claim_version_for_both_buttons(
     no_graph_client: TestClient, db_session: Session
 ) -> None:
+    # covers: spec 0009 AC-1
     claim_id = make_pending_claim(db_session)
     html = no_graph_client.get(f"/claims/{claim_id}").text
     page = Page(html)
@@ -140,6 +147,7 @@ def test_a_bad_version_is_a_422_and_nothing_is_written(
     action: str,
     version: list[str] | None,
 ) -> None:
+    # covers: spec 0009 AC-2, AC-3
     claim_id = make_pending_claim(db_session)
     form: dict[str, str | list[str]] = dict(page_form(no_graph_client, claim_id))
     del form[VERSION_KEY]
@@ -162,6 +170,7 @@ def test_the_version_error_links_to_the_review_heading(
 ) -> None:
     """AC-3: a hidden input cannot take focus, so the link goes to the h1,
     which can (`tabindex="-1"`)."""
+    # covers: spec 0009 AC-3
     claim_id = make_pending_claim(db_session)
     form = page_form(no_graph_client, claim_id)
     form[VERSION_KEY] = "x"
@@ -183,7 +192,7 @@ def _set_status(session: Session, claim_id: uuid.UUID, status: ClaimStatus) -> N
 
 
 @pytest.mark.parametrize("action", ["approve", "reject"])
-@pytest.mark.parametrize("version", [None, ["1", "1"], ["seven"]])
+@pytest.mark.parametrize("version", [None, ["1", "1"], ["seven"], ["2147483648"]])
 def test_a_bad_version_on_a_claim_not_pending_is_the_not_pending_409(
     no_graph_client: TestClient,
     db_session: Session,
@@ -191,6 +200,7 @@ def test_a_bad_version_on_a_claim_not_pending_is_the_not_pending_409(
     version: list[str] | None,
 ) -> None:
     """AC-17: not the 422 and not the stale page."""
+    # covers: spec 0009 AC-17
     claim_id = make_pending_claim(db_session)
     form: dict[str, str | list[str]] = dict(page_form(no_graph_client, claim_id))
     del form[VERSION_KEY]
@@ -215,6 +225,7 @@ def test_the_current_version_on_a_decided_claim_is_the_not_pending_409(
     status: ClaimStatus,
 ) -> None:
     """AC-7: unchanged from spec 0007."""
+    # covers: spec 0009 AC-7
     claim_id = make_pending_claim(db_session)
     form = page_form(no_graph_client, claim_id)
     _set_status(db_session, claim_id, status)
@@ -232,6 +243,7 @@ def test_a_second_approval_at_the_same_version_is_the_not_pending_409(
     no_graph_client: TestClient, db_session: Session
 ) -> None:
     """AC-7: the decision that lost gets the not pending page, not the stale one."""
+    # covers: spec 0009 AC-7
     claim_id = make_pending_claim(db_session)
     form = page_form(no_graph_client, claim_id)
     assert no_graph_client.post(f"/claims/{claim_id}/approve", data=form).status_code == 200

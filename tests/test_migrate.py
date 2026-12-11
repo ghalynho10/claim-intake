@@ -313,6 +313,7 @@ def test_the_write_status_enum_and_migration_0003_agree(
 ) -> None:
     """The model's CHECK comes from `WriteStatus`; the migration writes its own
     list. They must name the same values, and so must the live database."""
+    # covers: spec 0009 AC-13 (the `conflict` state, its pinned CHECK name)
     enum_values = [status.value for status in WriteStatus]
     migration = _migration_0003()
     assert list(migration.NEW_VALUES) == enum_values
@@ -363,6 +364,7 @@ def _revision(owner_url: str) -> str:
 def test_the_0003_downgrade_refuses_while_a_conflict_row_exists(
     migrate_settings: MigrateSettings,
 ) -> None:
+    # covers: spec 0009 AC-13 (the downgrade never drops a `conflict` row)
     with _throwaway_database(migrate_settings, "downgrade") as owner_url:
         config = _alembic_config(owner_url)
         with psycopg.connect(owner_url, autocommit=True) as conn:

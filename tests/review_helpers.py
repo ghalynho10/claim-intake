@@ -111,7 +111,14 @@ def record_count(session: Session) -> int:
 
 
 def delete_claim(session: Session, claim_id: uuid.UUID) -> None:
-    """Remove a committed claim and every row hanging off it, record included."""
+    """Remove a committed claim and every row hanging off it, record included.
+
+    The claim row is locked first, the one lock order every writer keeps
+    (spec 0009). A teardown that ran while an approve or a save was still in
+    flight would otherwise lock child rows that writer is about to touch, then
+    wait on the claim row it holds: a deadlock. Locked first, the teardown
+    simply waits for the writer to finish."""
+    session.execute(select(Claim.id).where(Claim.id == claim_id).with_for_update())
     field_ids = select(ExtractedField.id).where(ExtractedField.claim_id == claim_id)
     document_ids = select(Document.id).where(Document.claim_id == claim_id)
     session.execute(delete(ClaimRecord).where(ClaimRecord.claim_id == claim_id))

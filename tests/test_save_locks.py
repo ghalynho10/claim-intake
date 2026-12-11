@@ -90,6 +90,7 @@ def test_a_save_that_waited_behind_a_bump_writes_nothing(
 ) -> None:
     """The bump holds the claim row; the save blocks on its first lock, then
     reads version 2 and finds no approved decision for it."""
+    # covers: spec 0009 AC-8
     outcomes: list[SaveOutcome] = []
     with Session(engine) as bump, bump.begin():
         bump_version(bump, approved_claim, to=to)
@@ -112,6 +113,7 @@ def test_a_bump_that_waited_behind_a_save_finds_it_written(
     """The other interleaving: the save holds the claim and decision rows; the
     bump blocks on the claim row, then runs after the save commits. Same lock
     order on both sides, so no deadlock error either way."""
+    # covers: spec 0009 AC-8
     client = _HeldClaimsSystem()
     outcomes: list[SaveOutcome] = []
     thread = _save_in_thread(engine, client, approved_claim, outcomes)
@@ -148,6 +150,7 @@ def test_the_save_checks_the_claims_version_under_the_lock(
 ) -> None:
     """A pending decision for an older version is never written, even if the
     claim is `approved` again at a newer one (the late guard of AC-8)."""
+    # covers: spec 0009 AC-8
     claim_id = make_pending_claim(db_session)
     approve_claim(db_session, claim_id, "Dana", {}, seen_version=1)
     bump_version(db_session, claim_id, to=ClaimStatus.APPROVED)
@@ -156,6 +159,36 @@ def test_the_save_checks_the_claims_version_under_the_lock(
         SaveOutcome.NOTHING_TO_SAVE
     )
     assert records(db_session, claim_id) == []
+
+
+def test_the_save_takes_the_claim_row_before_the_decision_row(
+    engine: Engine, approved_claim: uuid.UUID
+) -> None:
+    """Another session holds the claim row and nothing else. The save must
+    wait there with the decision row still free: had it locked the decision
+    first, a third session's `NOWAIT` on that row would fail. The bump tests
+    above cannot tell the order apart, because the bump holds both rows."""
+    # covers: spec 0009 AC-8 (the lock order itself)
+    with Session(engine) as session:
+        [decision] = decisions(session, approved_claim)
+    outcomes: list[SaveOutcome] = []
+    with Session(engine) as holder, holder.begin():
+        holder.execute(
+            text("SELECT 1 FROM claim WHERE id = :id FOR UPDATE"), {"id": approved_claim}
+        )
+        thread = _save_in_thread(engine, PostgresClaimsSystem(), approved_claim, outcomes)
+        _wait_for_a_lock_wait(engine)
+        with Session(engine) as probe, probe.begin():
+            probe.execute(
+                text("SELECT 1 FROM claim_decision WHERE id = :id FOR UPDATE NOWAIT"),
+                {"id": decision.id},
+            )
+        assert outcomes == []
+    thread.join(timeout=WAIT * 3)
+
+    assert outcomes == [SaveOutcome.SAVED]
+    with Session(engine) as session:
+        assert len(records(session, approved_claim)) == 1
 
 
 # --- AC-9: the lock level ----------------------------------------------------------
@@ -185,6 +218,7 @@ def _insert_children(engine: Engine, claim_id: uuid.UUID, decision_id: uuid.UUID
 def test_a_save_holding_its_locks_does_not_block_child_inserts(
     engine: Engine, approved_claim: uuid.UUID
 ) -> None:
+    # covers: spec 0009 AC-9
     client = _HeldClaimsSystem()
     outcomes: list[SaveOutcome] = []
     thread = _save_in_thread(engine, client, approved_claim, outcomes)
@@ -203,6 +237,7 @@ def test_a_save_holding_its_locks_does_not_block_child_inserts(
 def test_the_lock_check_would_catch_for_update(engine: Engine, approved_claim: uuid.UUID) -> None:
     """The control for the test above: with `FOR UPDATE` on the claim row, the
     same inserts time out, so the test above can fail."""
+    # covers: spec 0009 AC-9 (the control)
     with Session(engine) as session:
         [decision] = decisions(session, approved_claim)
     with Session(engine) as holder, holder.begin():
