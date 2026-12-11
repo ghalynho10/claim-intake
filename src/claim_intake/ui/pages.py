@@ -89,6 +89,20 @@ CLAIM_STATUS_TEXT: dict[ClaimStatus, str] = {
     ClaimStatus.FAILED: "Extraction failed: there are no fields to review",
 }
 
+# The status words of an approved claim whose decision is in `conflict`
+# (spec 0009, AC-19): they agree with the notice and the queue label.
+CONFLICT_STATUS_TEXT = "Approved, needs an engineer"
+
+
+def claim_status_text(status: ClaimStatus, write_status: WriteStatus | None = None) -> str:
+    """One source for the badge and the queue Status column, so a conflict
+    never reads "save not finished" in one place and "needs an engineer" in
+    another. Only the words change; the colour and marker stay `approved`'s."""
+    if status is ClaimStatus.APPROVED and write_status is WriteStatus.CONFLICT:
+        return CONFLICT_STATUS_TEXT
+    return CLAIM_STATUS_TEXT[status]
+
+
 # The CSS class suffix of each status's colour and marker shape.
 STATUS_CLASS: dict[ClaimStatus, str] = {
     ClaimStatus.EXTRACTING: "extracting",
@@ -274,14 +288,21 @@ class ClaimHeader:
     status_class: str
 
 
-def claim_header(claim_id: uuid.UUID, status: ClaimStatus) -> ClaimHeader:
+def claim_header(
+    claim_id: uuid.UUID, status: ClaimStatus, write_status: WriteStatus | None = None
+) -> ClaimHeader:
     return ClaimHeader(
         claim_id=str(claim_id),
         short_id=short_id(claim_id),
         url=claim_url(claim_id),
-        status_text=CLAIM_STATUS_TEXT[status],
+        status_text=claim_status_text(status, write_status),
         status_class=f"b-{STATUS_CLASS[status]}",
     )
+
+
+def _write_status(view: ReviewView) -> WriteStatus | None:
+    """The approved decision's write state, none when there is no decision."""
+    return view.decision.write_status if view.decision is not None else None
 
 
 @dataclass(frozen=True)
@@ -357,7 +378,7 @@ def _queue_row(row: QueueRow) -> QueueRowView:
         received=format_time(row.created_at, with_year=False),
         reporter=reporter or NOT_GIVEN,
         reporter_given=bool(reporter),
-        status_text=CLAIM_STATUS_TEXT[row.status],
+        status_text=claim_status_text(row.status, row.write_status),
         status_class=f"s-{STATUS_CLASS[row.status]}",
         attention_text=queue_attention_text(row.status, row.attention, row.write_status),
         attention_class="attention" if loud else "quiet",
@@ -616,7 +637,7 @@ def review_page(
 
     reviewer_error = by_target.get(REVIEWER_KEY)
     first = attention[0] if attention else None
-    header = claim_header(view.id, view.status)
+    header = claim_header(view.id, view.status, _write_status(view))
     title = f"Claim {header.short_id} | {APP_NAME}"
     return ReviewPage(
         title=f"Error: {title}" if errors else title,
@@ -716,7 +737,7 @@ class Screen:
 
 
 def _notice_page(view: ReviewView, title: str, text: str, check_again: bool) -> NoticePage:
-    header = claim_header(view.id, view.status)
+    header = claim_header(view.id, view.status, _write_status(view))
     return NoticePage(
         title=f"Claim {header.short_id} | {APP_NAME}",
         on_queue=False,
@@ -754,7 +775,7 @@ def _shown_values(view: ReviewView, payload: Mapping[str, str | None]) -> list[S
 
 
 def _decided_page(view: ReviewView, record: SavedRecord | None) -> DecidedPage:
-    header = claim_header(view.id, view.status)
+    header = claim_header(view.id, view.status, _write_status(view))
     decided = view.decided
     outcome_word = "Rejected" if view.status is ClaimStatus.REJECTED else "Approved"
     payload: Mapping[str, str | None] = {}

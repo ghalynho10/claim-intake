@@ -227,7 +227,9 @@ def reject(
 def retry_save(claim_id: str, sessions: SessionsDep, claims_system: ClaimsSystemDep) -> Response:
     """Retry: the same save function, the decision's stored payload, the same
     key. A decision in `conflict` can never be saved, so it is not tried: one
-    log event with the outcome only, then the claim page (spec 0009, AC-18)."""
+    log event with the outcome only, then the claim page (spec 0009, AC-18).
+    This early `write_status` read only picks the page; the save itself checks
+    the decision again under its locks."""
     cid = _parse_id(claim_id)
     with _claim_context(cid):
         with sessions() as session:

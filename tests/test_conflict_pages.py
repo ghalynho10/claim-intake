@@ -1,26 +1,33 @@
 """A save that can never succeed, as the reviewer and the clerk see it
 (spec 0009, AC-15, AC-16, AC-18): the claim page says it needs an engineer and
-offers no Retry, the queue says so too, and a Retry POST tries no save.
+offers no Retry, the queue says so too, and a Retry POST tries no save. The
+status words say it as well, on the badge and in the queue (AC-19).
 Real Postgres, the fake model client, no paid calls."""
 
+import re
 import uuid
 
 from fastapi.testclient import TestClient
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from claim_intake.claims_system.client import NewRecord, PostgresClaimsSystem
 from claim_intake.claims_system.fake import FailingClaimsSystem
+from claim_intake.db.models import Claim
 from claim_intake.db.review import approve_claim, mark_conflict
 from claim_intake.db.states import ClaimStatus, WriteStatus
 from claim_intake.fields import FieldName
 from claim_intake.payload import build_payload, payload_hash
 from claim_intake.ui.pages import (
+    CLAIM_STATUS_TEXT,
+    CONFLICT_STATUS_TEXT,
     QUEUE_ATTENTION_TEXT,
     QUEUE_CONFLICT_TEXT,
     SAVE_NOT_FINISHED,
     SAVE_NOT_FINISHED_TITLE,
     WRITE_CONFLICT_TEXT,
     WRITE_CONFLICT_TITLE,
+    claim_status_text,
     queue_attention_text,
 )
 from conftest import IntakeFactory, LogCollector
@@ -169,6 +176,50 @@ def test_the_queue_labels_a_conflict_and_keeps_save_to_retry_for_the_rest(
     retry = QUEUE_ATTENTION_TEXT[ClaimStatus.APPROVED]
     assert f'<td class="attention">{retry}</td>' in _queue_row(html, pending)
     assert QUEUE_CONFLICT_TEXT not in _queue_row(html, pending)
+
+
+def _badge(html: str) -> tuple[str, str]:
+    """The claim bar badge's text and its class list (one badge per page)."""
+    [(classes, text)] = re.findall(r'<span class="(badge [^"]*)">([^<]*)</span>', html)
+    return text, classes
+
+
+def test_the_status_words_say_a_conflict_on_the_badge_and_in_the_queue(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
+    # covers: spec 0009 AC-19
+    conflicted = _approved(db_session, conflict=True)
+    pending = _approved(db_session, conflict=False)
+    others = {status: make_pending_claim(db_session) for status in _UNCHANGED}
+    for status, claim_id in others.items():
+        db_session.execute(update(Claim).where(Claim.id == claim_id).values(status=status))
+    db_session.flush()
+
+    queue = no_graph_client.get("/claims").text
+
+    unsaved = CLAIM_STATUS_TEXT[ClaimStatus.APPROVED]
+    for claim_id, words in ((conflicted, CONFLICT_STATUS_TEXT), (pending, unsaved)):
+        page = no_graph_client.get(f"/claims/{claim_id}").text
+        assert _badge(page) == (words, "badge b-unsaved")
+        cell = f'<span class="status s-unsaved">{words}</span>'
+        assert cell in _queue_row(queue, claim_id)
+    assert CONFLICT_STATUS_TEXT not in _queue_row(queue, pending)
+    for status, claim_id in others.items():
+        page = no_graph_client.get(f"/claims/{claim_id}").text
+        assert _badge(page)[0] == CLAIM_STATUS_TEXT[status]
+        assert f">{CLAIM_STATUS_TEXT[status]}</span>" in _queue_row(queue, claim_id)
+    # Only an approved claim in conflict gets the new words.
+    for status in ClaimStatus:
+        for write_status in (None, *WriteStatus):
+            expected = (
+                CONFLICT_STATUS_TEXT
+                if (status, write_status) == (ClaimStatus.APPROVED, WriteStatus.CONFLICT)
+                else CLAIM_STATUS_TEXT[status]
+            )
+            assert claim_status_text(status, write_status) == expected
+
+
+_UNCHANGED = (ClaimStatus.SAVED, ClaimStatus.REJECTED, ClaimStatus.PENDING_REVIEW)
 
 
 def test_the_conflict_label_needs_an_approved_claim() -> None:
