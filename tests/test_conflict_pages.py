@@ -219,7 +219,16 @@ def test_the_status_words_say_a_conflict_on_the_badge_and_in_the_queue(
             assert claim_status_text(status, write_status) == expected
 
 
-_UNCHANGED = (ClaimStatus.SAVED, ClaimStatus.REJECTED, ClaimStatus.PENDING_REVIEW)
+# Each status the claim page draws its own way: `saved` and `rejected` on the
+# decided page, `pending_review` on the review page, `extracting` and `failed`
+# on the notice page, so every `claim_header` call site is drawn once.
+_UNCHANGED = (
+    ClaimStatus.SAVED,
+    ClaimStatus.REJECTED,
+    ClaimStatus.PENDING_REVIEW,
+    ClaimStatus.EXTRACTING,
+    ClaimStatus.FAILED,
+)
 
 
 def test_the_conflict_label_needs_an_approved_claim() -> None:
