@@ -3,9 +3,14 @@
 
 Post, redirect, get: each POST ends in a 303 to the claim page, which reads the
 result from the database. The checks on approve and reject run in a fixed
-order: 404 (unknown or malformed id), 409 (not pending review), then 422 (the
-form). A `GET` of an action path (a bookmark, a typed address, Back after a
-form error) answers 303 to the claim page, so it never shows a bare 405.
+order (spec 0009): 404 (unknown or malformed id), 409 stale (a valid
+`claim_version` that is not the claim's current one, whatever the status),
+409 not pending review (this includes an invalid `claim_version` on a claim
+that is not pending), then 422 (the form, a bad `claim_version` included).
+The guarded `UPDATE` in `db/review.py` is the real guard; these early checks
+only choose the page. A `GET` of an action path (a bookmark, a typed address,
+Back after a form error) answers 303 to the claim page, so it never shows a
+bare 405.
 """
 
 import logging
@@ -22,16 +27,23 @@ from claim_intake.db.queue import read_queue
 from claim_intake.db.review import (
     NotPendingReview,
     ReviewClaimNotFound,
+    ReviewView,
+    StaleApproval,
     approve_claim,
     claim_exists,
     read_review,
     reject_claim,
 )
-from claim_intake.db.states import ClaimStatus, EvidenceStatus
+from claim_intake.db.states import ClaimStatus, EvidenceStatus, WriteStatus
 from claim_intake.graph.flow import resume_after_decision
-from claim_intake.graph.save import save_approved
+from claim_intake.graph.save import SaveOutcome, save_approved
 from claim_intake.logging import claim_id_var, log_event
-from claim_intake.ui.forms import FormRejected, parse_reject_form, parse_review_form
+from claim_intake.ui.forms import (
+    FormRejected,
+    parse_claim_version,
+    parse_reject_form,
+    parse_review_form,
+)
 from claim_intake.ui.pages import (
     QUEUE_URL,
     claim_screen,
@@ -80,6 +92,17 @@ def _render(
     status_code: int = status.HTTP_200_OK,
 ) -> Response:
     return render_page(request, template, page, status_code)
+
+
+def _check_decidable(view: ReviewView, items: list[tuple[str, str]]) -> None:
+    """Steps 2 and 3 of the approve and reject check (spec 0009): a stale
+    version first, whatever the status, then the status. A version that does
+    not parse is left to the form's 422, or to the not pending 409."""
+    seen = parse_claim_version(items)
+    if seen is not None and seen != view.version:
+        raise StaleApproval(view.id)
+    if view.status != ClaimStatus.PENDING_REVIEW:
+        raise NotPendingReview(view.id)
 
 
 def _to_claim(claim_id: uuid.UUID) -> Response:
@@ -143,8 +166,7 @@ def approve(
     with _claim_context(cid):
         with sessions() as session:
             view = read_review(session, cid)
-        if view.status != ClaimStatus.PENDING_REVIEW:
-            raise NotPendingReview(cid)
+        _check_decidable(view, items)
         found = {f.name for f in view.fields if f.evidence_status == EvidenceStatus.FOUND}
         current = {f.name: (f.value or "").strip() for f in view.fields}
         form = parse_review_form(items, found, current)
@@ -155,7 +177,14 @@ def approve(
             return _render(request, "review.html", page, status.HTTP_422_UNPROCESSABLE_CONTENT)
 
         with sessions.begin() as session:
-            approval = approve_claim(session, cid, form.reviewer_name, form.values, form.rejected)
+            approval = approve_claim(
+                session,
+                cid,
+                form.reviewer_name,
+                form.values,
+                form.rejected,
+                seen_version=form.claim_version,
+            )
         log_event(
             logger,
             "review.approved",
@@ -181,15 +210,14 @@ def reject(
     with _claim_context(cid):
         with sessions() as session:
             view = read_review(session, cid)
-        if view.status != ClaimStatus.PENDING_REVIEW:
-            raise NotPendingReview(cid)
+        _check_decidable(view, items)
         form = parse_reject_form(items)
         if isinstance(form, FormRejected):
             page = review_page(view, refill=form.refill, errors=form.errors, reject_open=True)
             return _render(request, "review.html", page, status.HTTP_422_UNPROCESSABLE_CONTENT)
 
         with sessions.begin() as session:
-            reject_claim(session, cid, form.reviewer_name)
+            reject_claim(session, cid, form.reviewer_name, seen_version=form.claim_version)
         log_event(logger, "review.rejected")
         resume_after_decision(graph, sessions, claims_system, cid)
     return _to_claim(cid)
@@ -197,12 +225,19 @@ def reject(
 
 @router.post("/claims/{claim_id}/save")
 def retry_save(claim_id: str, sessions: SessionsDep, claims_system: ClaimsSystemDep) -> Response:
-    """Retry: the same save function, the decision's stored payload, the same key."""
+    """Retry: the same save function, the decision's stored payload, the same
+    key. A decision in `conflict` can never be saved, so it is not tried: one
+    log event with the outcome only, then the claim page (spec 0009, AC-18).
+    This early `write_status` read only picks the page; the save itself checks
+    the decision again under its locks."""
     cid = _parse_id(claim_id)
     with _claim_context(cid):
         with sessions() as session:
             view = read_review(session, cid)
         if view.status not in (ClaimStatus.APPROVED, ClaimStatus.SAVED):
             raise NotPendingReview(cid)
-        save_approved(sessions, claims_system, cid)
+        if view.decision is not None and view.decision.write_status is WriteStatus.CONFLICT:
+            log_event(logger, "review.save_outcome", outcome=SaveOutcome.CONFLICT.value)
+        else:
+            save_approved(sessions, claims_system, cid)
     return _to_claim(cid)

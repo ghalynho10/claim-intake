@@ -61,11 +61,15 @@ class DecisionOutcome(StrEnum):
 
 
 class WriteStatus(StrEnum):
-    """Whether an approved payload reached the claims system."""
+    """Whether an approved payload reached the claims system. `conflict`
+    (spec 0009) is a write that can never succeed: its key already holds
+    another hash, or the claim version already has a record under another
+    key. Nothing moves a decision out of `conflict` in Phase 1."""
 
     PENDING = "pending"
     WRITTEN = "written"
     STALE = "stale"
+    CONFLICT = "conflict"
 
 
 class RunOutcome(StrEnum):

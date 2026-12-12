@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from claim_intake.claims_system.client import PostgresClaimsSystem
 from claim_intake.claims_system.fake import FailingClaimsSystem
 from claim_intake.db.models import Claim
+from claim_intake.db.review import approve_claim, mark_conflict
 from claim_intake.db.states import ClaimStatus
 from claim_intake.fields import FieldName
 from claim_intake.ui.labels import FIELD_LABELS
@@ -178,3 +179,57 @@ def test_every_reject_box_has_its_own_name_and_the_evidence_as_description(
         assert described == f"f_{name.value}-evidence"
         assert page.text_by_id[described] == "Found in the document"
     assert len(set(names.values())) == len(FOUND) >= 2
+
+
+def test_the_page_version_error_page_meets_the_same_basics(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
+    """Spec 0009, AC-3: the 422 for a bad `claim_version` passes the same checks,
+    and its summary link lands on the heading, which can take focus."""
+    claim_id = make_pending_claim(db_session)
+    form = page_form(no_graph_client, claim_id)
+    form["claim_version"] = "not a number"
+
+    response = no_graph_client.post(f"/claims/{claim_id}/approve", data=form)
+
+    assert response.status_code == 422
+    page = _assert_basics(response.text)
+    [(href, text)] = page.summary_links
+    assert text == "Page version: reload the page"
+    target = page.attrs_by_id[href.removeprefix("#")]
+    assert target.get("tabindex") == "-1"
+    assert "claim_version" not in page.controls
+
+
+def test_the_stale_page_meets_the_same_basics(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
+    """Spec 0009, AC-5: the stale 409 is a message page like the others."""
+    claim_id = make_pending_claim(db_session)
+    form = page_form(no_graph_client, claim_id)
+    form["claim_version"] = "2"
+
+    response = no_graph_client.post(f"/claims/{claim_id}/approve", data=form)
+
+    assert response.status_code == 409
+    page = _assert_basics(response.text)
+    assert [a.attrs.get("href") for a in page.links if "btn" in a.classes()] == [
+        f"/claims/{claim_id}",
+        "/claims",
+    ]
+
+
+def test_the_conflict_page_meets_the_same_basics(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
+    """Spec 0009, AC-15: the conflict notice is words in an alert, no Retry."""
+    claim_id = make_pending_claim(db_session)
+    approval = approve_claim(db_session, claim_id, "Dana", {}, seen_version=1)
+    mark_conflict(db_session, approval.decision_id)
+    db_session.flush()
+
+    page = _assert_basics(no_graph_client.get(f"/claims/{claim_id}").text)
+
+    assert "cannot be saved" in page.text_by_id["main"]
+    assert not any(b.attrs.get("type") == "submit" for b in page.buttons)
+    assert page.forms == []

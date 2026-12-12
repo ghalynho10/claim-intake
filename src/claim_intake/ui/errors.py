@@ -15,7 +15,7 @@ from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import PlainTextResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from claim_intake.db.review import NotPendingReview, ReviewClaimNotFound
+from claim_intake.db.review import NotPendingReview, ReviewClaimNotFound, StaleApproval
 from claim_intake.ui.pages import (
     CONFLICT_TEXT,
     CONFLICT_TITLE,
@@ -24,6 +24,8 @@ from claim_intake.ui.pages import (
     ERROR_TITLE,
     NOT_FOUND_TEXT,
     NOT_FOUND_TITLE,
+    STALE_TEXT,
+    STALE_TITLE,
     MessagePage,
     message_page,
     render_page,
@@ -54,6 +56,16 @@ def _conflict(request: Request, exc: Exception) -> Response:
     return _message(
         request,
         message_page(CONFLICT_TITLE, CONFLICT_TEXT, exc.claim_id),
+        status.HTTP_409_CONFLICT,
+    )
+
+
+def _stale(request: Request, exc: Exception) -> Response:
+    """Spec 0009, AC-5: the document changed after the page was drawn."""
+    assert isinstance(exc, StaleApproval)
+    return _message(
+        request,
+        message_page(STALE_TITLE, STALE_TEXT, exc.claim_id),
         status.HTTP_409_CONFLICT,
     )
 
@@ -97,5 +109,6 @@ def register_review_error_handlers(app: FastAPI) -> None:
     """Map each review error to its page, in this one place."""
     app.add_exception_handler(ReviewClaimNotFound, _not_found)
     app.add_exception_handler(NotPendingReview, _conflict)
+    app.add_exception_handler(StaleApproval, _stale)
     app.add_exception_handler(StarletteHTTPException, _http_error)
     app.add_exception_handler(Exception, _server_error)

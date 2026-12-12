@@ -33,6 +33,7 @@ def _items(**changes: str | list[str] | None) -> list[tuple[str, str]]:
     values[field_key(FieldName.REPORTER_RELATIONSHIP)] = "self"
     values[field_key(FieldName.INJURIES_REPORTED)] = "no"
     values["reviewer_name"] = "Dana Reviewer"
+    values["claim_version"] = "1"
     values.update(changes)
     items: list[tuple[str, str]] = []
     for key, value in values.items():

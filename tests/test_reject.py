@@ -112,7 +112,9 @@ def test_reject_with_no_graph_runs_the_same_fallback(
     no_graph_client: TestClient, db_session: Session, app_log: LogCollector
 ) -> None:
     claim_id = make_pending_claim(db_session)
-    assert _reject(no_graph_client, claim_id, {"reviewer_name": "Dana"}) == 303
+    assert (
+        _reject(no_graph_client, claim_id, {"reviewer_name": "Dana", "claim_version": "1"}) == 303
+    )
     _assert_rejected_once(db_session, claim_id, "Dana")
     [fallback] = app_log.events("review.resume_fallback")
     assert fallback.event_data == {"reason": "no_graph", "error_type": None}
@@ -193,7 +195,7 @@ def test_a_failed_resume_still_leaves_the_claim_rejected(
         raise RuntimeError("checkpoint write failed")
 
     monkeypatch.setattr(app.graph, "invoke", broken_invoke)
-    assert _reject(app.client, claim_id, {"reviewer_name": "Dana"}) == 303
+    assert _reject(app.client, claim_id, {"reviewer_name": "Dana", "claim_version": "1"}) == 303
 
     _assert_rejected_once(db_session, claim_id, "Dana")
     [fallback] = app_log.events("review.resume_fallback")
@@ -226,7 +228,7 @@ def test_an_unexpected_fallback_error_is_a_500_page_after_a_committed_reject(
     monkeypatch.setattr("claim_intake.graph.flow.save_approved", exploding_save)
 
     response = server_error_client.post(
-        f"/claims/{claim_id}/reject", data={"reviewer_name": "Dana"}
+        f"/claims/{claim_id}/reject", data={"reviewer_name": "Dana", "claim_version": "1"}
     )
 
     assert response.status_code == 500
@@ -265,7 +267,7 @@ def test_a_failed_log_insert_rolls_the_whole_reject_back(
 
     monkeypatch.setattr(review, "_log_decision", broken_log)
     with pytest.raises(IntegrityError), db_session.begin_nested():
-        reject_claim(db_session, claim_id, "Dana")
+        reject_claim(db_session, claim_id, "Dana", seen_version=1)
 
     assert claim_row(db_session, claim_id).status is ClaimStatus.PENDING_REVIEW
     assert decisions(db_session, claim_id) == []
@@ -275,7 +277,7 @@ def test_a_failed_log_insert_rolls_the_whole_reject_back(
 def test_a_rejected_decision_never_carries_a_payload(db_session: Session) -> None:
     """The database CHECK `outcome_fields` is the backstop for AC-4."""
     claim_id = make_pending_claim(db_session)
-    reject_claim(db_session, claim_id, "Dana")
+    reject_claim(db_session, claim_id, "Dana", seen_version=1)
     [decision] = decisions(db_session, claim_id)
     decision.payload = {"policy_number": "P-1"}
     with pytest.raises(IntegrityError), db_session.begin_nested():
@@ -285,7 +287,7 @@ def test_a_rejected_decision_never_carries_a_payload(db_session: Session) -> Non
 def test_reject_leaves_every_field_row_untouched(db_session: Session) -> None:
     claim_id = make_pending_claim(db_session)
     before = _snapshot(db_session, claim_id)
-    reject_claim(db_session, claim_id, "Dana")
+    reject_claim(db_session, claim_id, "Dana", seen_version=1)
     assert _snapshot(db_session, claim_id) == before
     assert db_session.query(ExtractedField).filter_by(claim_id=claim_id).count() == len(FieldName)
 
@@ -320,9 +322,9 @@ def test_an_approval_and_a_reject_at_once_make_one_decision(
             try:
                 with session.begin():
                     if kind == "approve":
-                        approve_claim(session, committed_claim, "Dana", {})
+                        approve_claim(session, committed_claim, "Dana", {}, seen_version=1)
                     else:
-                        reject_claim(session, committed_claim, "Eli")
+                        reject_claim(session, committed_claim, "Eli", seen_version=1)
                 outcome = "won"
             except NotPendingReview:
                 outcome = "refused"

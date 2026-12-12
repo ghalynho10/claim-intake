@@ -16,6 +16,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterator
 from typing import Any
+from urllib.parse import parse_qs
 
 import pytest
 import uvicorn
@@ -28,6 +29,7 @@ from claim_intake.config import Settings
 from claim_intake.db.review import approve_claim
 from claim_intake.fields import FieldName
 from claim_intake.llm.fake import FakeModelClient
+from claim_intake.ui.forms import VERSION_KEY, VERSION_TARGET, VERSION_TEXT
 from claim_intake.ui.pages import REJECTED_TITLE
 from conftest import build_settings
 from review_helpers import FOUND, delete_claim, make_pending_claim
@@ -98,7 +100,7 @@ def seed_claim(engine: Engine) -> Iterator[SeedClaim]:
             claim_id = make_pending_claim(session)
             if approved:
                 values = {name: FOUND[name][0] if name in FOUND else "" for name in FieldName}
-                approve_claim(session, claim_id, "Dana Reviewer", values)
+                approve_claim(session, claim_id, "Dana Reviewer", values, seen_version=1)
             session.commit()
         made.append(claim_id)
         return claim_id
@@ -563,6 +565,53 @@ def test_the_pressed_button_says_it_is_busy_until_the_answer_comes(
     assert len(held) == 1
     held[0].continue_()
     expect(page.get_by_text("Approved by Dana Reviewer")).to_be_visible()
+
+
+# --- the page version (spec 0009) ---------------------------------------------------
+
+
+@pytest.mark.parametrize("action", ["approve", "reject"])
+def test_both_buttons_send_the_page_version(
+    page: Page, live_url: str, seed_claim: SeedClaim, action: str
+) -> None:
+    """What the browser really posts, through htmx's boosted form and the
+    Reject button's `formaction`, not what the HTML says it should."""
+    # covers: spec 0009 AC-1
+    claim_id = seed_claim()
+    _open(page, live_url, claim_id)
+    page.fill("#reviewer_name", "Dana Reviewer")
+    if action == "reject":
+        _click(page, "details.reject > summary")
+
+    with page.expect_request(f"**/claims/{claim_id}/{action}") as sent:
+        _click(page, f"button.action[value={action}]")
+
+    assert parse_qs(sent.value.post_data or "")[VERSION_KEY] == ["1"]
+    # Wait for the answer, so the teardown never races the request.
+    expect(page.locator("h1.claim-title")).to_be_focused()
+
+
+def test_a_bad_page_version_links_the_reviewer_to_the_heading(
+    page: Page, live_url: str, seed_claim: SeedClaim
+) -> None:
+    """A hidden input cannot take focus, so the 422's link goes to the h1,
+    and following it by keyboard lands there."""
+    # covers: spec 0009 AC-3
+    claim_id = seed_claim()
+    _open(page, live_url, claim_id)
+    page.fill("#reviewer_name", "Dana Reviewer")
+    page.locator(f"input[name={VERSION_KEY}]").evaluate("(el) => { el.value = 'abc'; }")
+
+    _click(page, "button.action[value=approve]")
+
+    expect(page.locator(".summary")).to_be_focused()
+    link = page.locator(f'.summary a[href="#{VERSION_TARGET}"]')
+    expect(link).to_have_text(VERSION_TEXT)
+    link.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator(f"#{VERSION_TARGET}")).to_be_focused()
+    # Drawn again at the claim's own version, never the sent one.
+    expect(page.locator(f"input[name={VERSION_KEY}]")).to_have_value("1")
 
 
 # --- no sideways page scroll (AC-9) ------------------------------------------------

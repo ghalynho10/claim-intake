@@ -1,8 +1,9 @@
-"""The approved payload and its hash (spec 0005, Modules).
+"""The approved payload and its hash (spec 0005, Modules; spec 0009).
 
 An approval freezes the 19 current values into one JSON object, and the claims
-system stores that object with its hash. Feature 10 owns the final format, so
-these two functions are the one place it changes.
+system stores that object with its hash. Spec 0009 kept this format and pinned
+it with a fixed hash vector (`tests/test_write_contract.py`), so a saved record
+never needs rebuilding. These two functions are still the one place it changes.
 """
 
 import hashlib

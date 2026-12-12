@@ -36,6 +36,7 @@ from review_helpers import (
     field_rows,
     log_rows,
     make_pending_claim,
+    record_count,
     records,
 )
 
@@ -51,7 +52,7 @@ def _set_status(session: Session, claim_id: uuid.UUID, status: ClaimStatus) -> N
 def test_approval_records_the_decision_in_one_go(db_session: Session) -> None:
     claim_id = make_pending_claim(db_session)
 
-    approval = approve_claim(db_session, claim_id, "Dana Reviewer", {})
+    approval = approve_claim(db_session, claim_id, "Dana Reviewer", {}, seen_version=1)
 
     claim = claim_row(db_session, claim_id)
     assert claim.status is ClaimStatus.APPROVED
@@ -94,7 +95,7 @@ def test_approving_a_claim_not_pending_review_changes_nothing(
     _set_status(db_session, claim_id, status)
 
     with pytest.raises(NotPendingReview), db_session.begin_nested():
-        approve_claim(db_session, claim_id, "Dana", {})
+        approve_claim(db_session, claim_id, "Dana", {}, seen_version=1)
 
     assert claim_row(db_session, claim_id).status is status
     assert decisions(db_session, claim_id) == []
@@ -104,10 +105,10 @@ def test_approving_a_claim_not_pending_review_changes_nothing(
 
 def test_a_second_approval_is_refused(db_session: Session) -> None:
     claim_id = make_pending_claim(db_session)
-    approve_claim(db_session, claim_id, "Dana", {})
+    approve_claim(db_session, claim_id, "Dana", {}, seen_version=1)
 
     with pytest.raises(NotPendingReview), db_session.begin_nested():
-        approve_claim(db_session, claim_id, "Eli", {})
+        approve_claim(db_session, claim_id, "Eli", {}, seen_version=1)
 
     [decision] = decisions(db_session, claim_id)
     assert decision.reviewer_name == "Dana"
@@ -139,7 +140,7 @@ def test_a_failed_log_insert_rolls_the_whole_approval_back(
 
     monkeypatch.setattr(review, "_log_decision", broken_log)
     with pytest.raises(IntegrityError), db_session.begin_nested():
-        approve_claim(db_session, claim_id, "Dana", {})
+        approve_claim(db_session, claim_id, "Dana", {}, seen_version=1)
 
     assert claim_row(db_session, claim_id).status is ClaimStatus.PENDING_REVIEW
     assert {r.review_status for r in field_rows(db_session, claim_id).values()} == {
@@ -155,8 +156,9 @@ def test_a_failed_log_insert_rolls_the_whole_approval_back(
 def test_save_writes_the_decision_once(
     db_session: Session, sessions: sessionmaker[Session]
 ) -> None:
+    # covers: spec 0009 AC-10 (one after the other), AC-11
     claim_id = make_pending_claim(db_session)
-    approval = approve_claim(db_session, claim_id, "Dana", {})
+    approval = approve_claim(db_session, claim_id, "Dana", {}, seen_version=1)
 
     assert save_approved(sessions, PostgresClaimsSystem(), claim_id) is SaveOutcome.SAVED
 
@@ -193,7 +195,7 @@ def test_a_failed_save_leaves_the_approval_and_retry_writes_the_stored_payload(
     db_session: Session, sessions: sessionmaker[Session]
 ) -> None:
     claim_id = make_pending_claim(db_session)
-    approve_claim(db_session, claim_id, "Dana", {})
+    approve_claim(db_session, claim_id, "Dana", {}, seen_version=1)
     client = FailingClaimsSystem(PostgresClaimsSystem(), failures=1)
 
     assert save_approved(sessions, client, claim_id) is SaveOutcome.FAILED
@@ -233,7 +235,7 @@ def test_decision_log_and_record_carry_the_claims_current_version(
     db_session.execute(update(Claim).where(Claim.id == claim_id).values(version=3))
     db_session.flush()
 
-    approve_claim(db_session, claim_id, "Dana", {FieldName.VEHICLE_YEAR: "2019"})
+    approve_claim(db_session, claim_id, "Dana", {FieldName.VEHICLE_YEAR: "2019"}, seen_version=3)
     assert save_approved(sessions, PostgresClaimsSystem(), claim_id) is SaveOutcome.SAVED
 
     assert claim_row(db_session, claim_id).version == 3
@@ -249,7 +251,7 @@ def test_save_writes_nothing_once_the_claim_has_left_approved(
 ) -> None:
     """covers: AC-6. A pending decision alone is not enough: the claim must be `approved`."""
     claim_id = make_pending_claim(db_session)
-    approve_claim(db_session, claim_id, "Dana", {})
+    approve_claim(db_session, claim_id, "Dana", {}, seen_version=1)
     _set_status(db_session, claim_id, ClaimStatus.REJECTED)
 
     assert save_approved(sessions, PostgresClaimsSystem(), claim_id) is (
@@ -263,16 +265,19 @@ def test_save_writes_nothing_once_the_claim_has_left_approved(
 
 
 @pytest.mark.parametrize("conflict", ["same_key_other_hash", "same_version_other_key"])
-def test_a_claims_system_conflict_fails_the_save_and_keeps_the_approval(
+def test_a_claims_system_conflict_marks_the_decision_conflict(
     db_session: Session,
     sessions: sessionmaker[Session],
     app_log: LogCollector,
     conflict: str,
 ) -> None:
-    """covers: AC-7. Both conflicts return FAILED, never a silent success, and
-    the log names the error class only."""
+    """covers: spec 0005 AC-7, replaced by spec 0009 AC-13 and AC-14. Both
+    conflicts roll the save back, write no second record, and end the decision
+    in `conflict` (committed) with the outcome `conflict`, never a silent
+    success and no longer `failed`. The log names the error class only, and a
+    later save finds nothing to write."""
     claim_id = make_pending_claim(db_session)
-    approval = approve_claim(db_session, claim_id, "Dana", {})
+    approval = approve_claim(db_session, claim_id, "Dana", {}, seen_version=1)
     other = build_payload(dict.fromkeys(FieldName, "someone else's value"))
     if conflict == "same_key_other_hash":
         # Another claim already holds this decision's key with a different payload.
@@ -281,18 +286,27 @@ def test_a_claims_system_conflict_fails_the_save_and_keeps_the_approval(
     else:
         # This claim version already has a record, under some other key.
         squatter = NewRecord(claim_id, 1, other, payload_hash(other), "another-key")
-        expected_error, own_records = "ClaimsSystemError", 1
+        expected_error, own_records = "RecordAlreadyExists", 1
     PostgresClaimsSystem().write(db_session, squatter)
     db_session.flush()
+    total = record_count(db_session)
 
-    assert save_approved(sessions, PostgresClaimsSystem(), claim_id) is SaveOutcome.FAILED
+    assert save_approved(sessions, PostgresClaimsSystem(), claim_id) is SaveOutcome.CONFLICT
 
     assert claim_row(db_session, claim_id).status is ClaimStatus.APPROVED
     [decision] = decisions(db_session, claim_id)
-    assert decision.write_status is WriteStatus.PENDING
+    assert decision.write_status is WriteStatus.CONFLICT
     assert len(records(db_session, claim_id)) == own_records
+    assert record_count(db_session) == total
     [outcome] = app_log.events("review.save_outcome")
-    assert outcome.event_data == {"outcome": "failed", "error_type": expected_error}
+    assert outcome.event_data == {"outcome": "conflict", "error_type": expected_error}
+
+    assert save_approved(sessions, PostgresClaimsSystem(), claim_id) is (
+        SaveOutcome.NOTHING_TO_SAVE
+    )
+    assert record_count(db_session) == total
+    [decision] = decisions(db_session, claim_id)
+    assert decision.write_status is WriteStatus.CONFLICT
 
 
 # --- two approvals at once (AC-6) -------------------------------------------
@@ -324,7 +338,7 @@ def test_two_approvals_at_once_make_one_decision(
             barrier.wait()
             try:
                 with session.begin():
-                    approve_claim(session, committed_claim, name, {})
+                    approve_claim(session, committed_claim, name, {}, seen_version=1)
                 outcome = "approved"
             except NotPendingReview:
                 outcome = "refused"
@@ -348,7 +362,7 @@ def test_two_approvals_at_once_make_one_decision(
 
 class _SlowClaimsSystem(PostgresClaimsSystem):
     """Holds the save transaction open after the insert, so the other save
-    reaches `lock_decision` while this one still owns the lock."""
+    reaches `lock_claim_and_decision` while this one still owns the locks."""
 
     def write(self, session: Session, record: NewRecord) -> WriteResult:
         result = super().write(session, record)
@@ -358,10 +372,11 @@ class _SlowClaimsSystem(PostgresClaimsSystem):
 
 def test_two_saves_at_once_write_one_record(engine: Engine, committed_claim: uuid.UUID) -> None:
     """The graph's save and a Retry (or two Retries) racing on one approved claim:
-    the second waits on `FOR UPDATE`, then sees the decision written. Without the
+    the second waits on `FOR NO KEY UPDATE`, then sees the decision written. Without the
     lock both would report SAVED off the idempotent insert."""
+    # covers: spec 0009 AC-10 (at the same time)
     with Session(engine) as session, session.begin():
-        approve_claim(session, committed_claim, "Dana", {})
+        approve_claim(session, committed_claim, "Dana", {}, seen_version=1)
     each_own_session = sessionmaker(engine, expire_on_commit=False)
     barrier = threading.Barrier(2)
     outcomes: list[SaveOutcome] = []

@@ -135,7 +135,9 @@ def test_each_row_shows_id_time_reporter_status_and_attention(
 def test_the_reporter_is_the_current_value_after_a_correction(db_session: Session) -> None:
     _clear(db_session)
     claim_id = make_pending_claim(db_session)
-    approve_claim(db_session, claim_id, "Dana", {FieldName.REPORTER_NAME: "Ana R. Ruiz"})
+    approve_claim(
+        db_session, claim_id, "Dana", {FieldName.REPORTER_NAME: "Ana R. Ruiz"}, seen_version=1
+    )
     [row] = read_queue(db_session).needs_action
     assert row.reporter_name == "Ana R. Ruiz"
     assert row.status is ClaimStatus.APPROVED
@@ -189,7 +191,7 @@ def test_approve_save_and_reject_each_move_updated_at(
 ) -> None:
     approved = make_pending_claim(db_session)
     _age(db_session, approved)
-    approve_claim(db_session, approved, "Dana", {})
+    approve_claim(db_session, approved, "Dana", {}, seen_version=1)
     db_session.flush()
     assert claim_row(db_session, approved).updated_at > OLD
 
@@ -202,6 +204,6 @@ def test_approve_save_and_reject_each_move_updated_at(
 
     rejected = make_pending_claim(db_session)
     _age(db_session, rejected)
-    reject_claim(db_session, rejected, "Dana")
+    reject_claim(db_session, rejected, "Dana", seen_version=1)
     db_session.flush()
     assert claim_row(db_session, rejected).updated_at > OLD

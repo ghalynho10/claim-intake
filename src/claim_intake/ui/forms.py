@@ -1,5 +1,6 @@
 """The review and reject forms, parsed into typed values or a list of errors
-(spec 0005, AC-9; spec 0007, AC-4; spec 0008, the field reject).
+(spec 0005, AC-9; spec 0007, AC-4; spec 0008, the field reject; spec 0009,
+the page version).
 
 Pure: they get the form's text pairs (and, for the review form, the set of
 found fields and each field's current value), and return either the values
@@ -9,6 +10,7 @@ submitted value. Inputs are single line, so no CRLF arrives; length is counted
 in code points after trimming.
 """
 
+import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
@@ -22,6 +24,16 @@ VALUE_MAX = 1000
 # The one value a ticked reject box sends.
 REJECT_ON = "1"
 
+# The claim version the page was drawn at (spec 0009, AC-1 to AC-3). A hidden
+# input cannot take focus, so its error links to the review form's heading.
+VERSION_KEY = "claim_version"
+VERSION_TARGET = "review-title"
+VERSION_TEXT = "Page version: reload the page"
+# ASCII digits only, no sign, space or underscore, and within Postgres INTEGER,
+# so no sent value can reach the database out of range.
+_VERSION_PATTERN = re.compile(r"[1-9][0-9]{0,9}")
+VERSION_MAX = 2_147_483_647
+
 
 @dataclass(frozen=True)
 class FormError:
@@ -34,6 +46,7 @@ class FormError:
 @dataclass(frozen=True)
 class ReviewForm:
     reviewer_name: str
+    claim_version: int
     values: dict[FieldName, str]
     rejected: frozenset[FieldName] = frozenset()
 
@@ -41,6 +54,7 @@ class ReviewForm:
 @dataclass(frozen=True)
 class RejectForm:
     reviewer_name: str
+    claim_version: int
 
 
 @dataclass(frozen=True)
@@ -110,6 +124,15 @@ def _name_problem(sent: list[str]) -> str | None:
     return None
 
 
+def _version(sent: list[str]) -> int | None:
+    """The sent claim version, or None when it is missing, repeated or not
+    the strict form. Nothing is trimmed."""
+    if len(sent) != 1 or _VERSION_PATTERN.fullmatch(sent[0]) is None:
+        return None
+    version = int(sent[0])
+    return version if version <= VERSION_MAX else None
+
+
 def _group(items: Sequence[tuple[str, str]]) -> dict[str, list[str]]:
     sent: dict[str, list[str]] = {}
     for key, value in items:
@@ -127,6 +150,16 @@ def _refill(sent: dict[str, list[str]]) -> dict[str, str]:
         | {REVIEWER_KEY}
     )
     return {key: got[0].replace("\x00", "") for key, got in sent.items() if key in known}
+
+
+def parse_claim_version(items: Sequence[tuple[str, str]]) -> int | None:
+    """The version alone, so the route can refuse a stale page before any
+    other check (spec 0009, AC-4). None means invalid, never stale."""
+    return _version(_group(items).get(VERSION_KEY, []))
+
+
+# The one error a bad claim version gets; never the sent value.
+VERSION_ERROR = FormError(VERSION_TARGET, VERSION_TEXT)
 
 
 def _name_error(sent: dict[str, list[str]]) -> FormError | None:
@@ -150,7 +183,9 @@ def parse_review_form(
     is each field's stored value, trimmed, empty when none.
     """
     sent = _group(items)
-    errors: list[FormError] = []
+    version = _version(sent.get(VERSION_KEY, []))
+    # The heading sits above every box, so its error comes first.
+    errors: list[FormError] = [VERSION_ERROR] if version is None else []
     values: dict[FieldName, str] = {}
     rejected: set[FieldName] = set()
     for name in FieldName:
@@ -176,17 +211,23 @@ def parse_review_form(
     if name_error is not None:
         errors.append(name_error)
 
-    if errors:
+    if errors or version is None:
         return FormRejected(errors, _refill(sent))
-    return ReviewForm(sent[REVIEWER_KEY][0].strip(), values, frozenset(rejected))
+    return ReviewForm(sent[REVIEWER_KEY][0].strip(), version, values, frozenset(rejected))
 
 
 def parse_reject_form(items: Sequence[tuple[str, str]]) -> RejectForm | FormRejected:
-    """The reviewer's name only. The field values ride along in the same form
-    but are not checked: a reject saves none of them. On a 422 they are
-    refilled by the same rule as the review form, so no edit is lost."""
+    """The page version and the reviewer's name only. The field values ride
+    along in the same form but are not checked: a reject saves none of them.
+    On a 422 they are refilled by the same rule as the review form, so no
+    edit is lost."""
     sent = _group(items)
+    version = _version(sent.get(VERSION_KEY, []))
     name_error = _name_error(sent)
-    if name_error is not None:
-        return FormRejected([name_error], _refill(sent))
-    return RejectForm(sent[REVIEWER_KEY][0].strip())
+    errors = [
+        *([VERSION_ERROR] if version is None else []),
+        *([name_error] if name_error is not None else []),
+    ]
+    if errors or version is None:
+        return FormRejected(errors, _refill(sent))
+    return RejectForm(sent[REVIEWER_KEY][0].strip(), version)
