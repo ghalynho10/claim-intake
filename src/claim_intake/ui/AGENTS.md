@@ -6,13 +6,13 @@ The review pages: the claims queue, the review screen, reject, and a screen for 
 
 `router.py` holds the HTML routes: `GET /claims` (the queue; `GET /` redirects to it), `GET /claims/{id}`, `POST /claims/{id}/approve`, `/reject` and `/save` (Retry). A `GET` of an action path answers 303 to the claim page.
 
-`forms.py` parses the review and reject forms into typed values or a list of boxes in error. `labels.py` holds `FIELD_LABELS` and `FIELD_GROUPS`, the one label table for the pages and the 422 messages. `pages.py` builds the template environment, the view models and the fixed page text. `errors.py` maps `ReviewClaimNotFound` (404), `NotPendingReview` (409), any unexpected error (500) and Starlette's own 404 and 405 on page paths to HTML pages. The queue query is `db/queue.py`.
+`forms.py` parses the review and reject forms into typed values or a list of boxes in error. `labels.py` holds `FIELD_LABELS` and `FIELD_GROUPS`, the one label table for the pages and the 422 messages. `pages.py` builds the template environment, the view models and the fixed page text. `errors.py` maps `ReviewClaimNotFound` (404), `StaleApproval` (409, the document changed), `NotPendingReview` (409), any unexpected error (500) and Starlette's own 404 and 405 on page paths to HTML pages. The queue query is `db/queue.py`.
 
 `templates/` holds the Jinja2 templates. `static/` holds `review.css`, `review.js`, the vendored `htmx.min.js` and `htmx.version.txt` (its version, SHA 256, source and license), served at `/static`.
 
 ## Conventions
 
-Post, redirect, get: every POST ends in a 303 to the claim page, which reads the result from the database. On approve the checks run in a fixed order: 404 (unknown or malformed id), 409 (not pending review), then 422 (the form).
+Post, redirect, get: every POST ends in a 303 to the claim page, which reads the result from the database. On approve the checks run in a fixed order: 404 (unknown or malformed id), 409 stale (a valid hidden `claim_version` that is not the claim's current one, whatever the status), 409 not pending review (an invalid `claim_version` on a claim that is not pending included), then 422 (the form, a bad `claim_version` included). These early checks only choose the page; the guarded `UPDATE` in `db/review.py` is the real guard. Retry on a decision in `conflict` never calls the save.
 
 `forms.py` is pure and checks all 19 values together before anything is written. Its messages, the error summary and the logs name a field or the name box, never a submitted value. A 422 refills only the reviewer's own typed values and reject ticks.
 
@@ -28,7 +28,7 @@ Templates hold no logic: a test allows only a short list of Jinja node types, so
 
 Every page works with no JavaScript. `hx-boost` and `review.js` only improve it, so a boosted link or form keeps its real `href`, `action` and `method`. Pages render through one helper that sets `autofocus` on the h1 only when the request carries `HX-Request` and sends `Vary: HX-Request`, so the skip link stays the first Tab stop on a full load. `review.js` and the CSS share a class and `data-` contract (`.row` with `data-cites` and `data-note`, `.line`, `#pane-note`, `data-model`, `.review-form[data-busy]`, `.action`, `.guard`, and the `aria-describedby` order: error, changed, check, then evidence last, built in `pages.py` and kept by `review.js`); rename one only with the other.
 
-Enter in a text box must send nothing: the review form's first submit button is a hidden, disabled `.guard`, and the busy state disables only `.action` buttons. Reject runs the same checks in order, 404, 409, then 422, and commits before the thread resumes.
+Enter in a text box must send nothing: the review form's first submit button is a hidden, disabled `.guard`, and the busy state disables only `.action` buttons. Reject runs the same checks in the same order, the stale check included, and commits before the thread resumes.
 
 Browser tests (`tests/test_review_browser.py`, marker `e2e`) drive the pages in Chromium; see the root commands.
 
