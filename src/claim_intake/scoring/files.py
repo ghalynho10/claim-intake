@@ -74,14 +74,21 @@ class Recording(_Frozen):
 
 
 class FieldCounts(_Frozen):
-    """One field's counts over the scored packets."""
+    """One field's counts over the scored packets.
+
+    The three unsettled key counts default to 0 so a version 2 baseline, written
+    before they existed, still loads and compares (spec 0010).
+    """
 
     correct: Count
     wrong_value: Count
     missed: Count
     false_find: Count
+    withheld: Count = 0
+    asserted: Count = 0
     found_with_valid_citation: Count
     absent_all_citations_dropped: Count
+    withheld_after_drop: Count = 0
     drops: dict[str, Count]
 
 

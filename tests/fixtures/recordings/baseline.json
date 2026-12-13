@@ -1,5 +1,5 @@
 {
-  "scoring_version": 2,
+  "scoring_version": 3,
   "packets": 20,
   "packet_results": {
     "pkt-001": {
@@ -489,8 +489,11 @@
       "wrong_value": 0,
       "missed": 0,
       "false_find": 0,
+      "withheld": 0,
+      "asserted": 0,
       "found_with_valid_citation": 16,
       "absent_all_citations_dropped": 0,
+      "withheld_after_drop": 0,
       "drops": {}
     },
     "reporter_name": {
@@ -498,8 +501,11 @@
       "wrong_value": 0,
       "missed": 0,
       "false_find": 0,
+      "withheld": 0,
+      "asserted": 0,
       "found_with_valid_citation": 16,
       "absent_all_citations_dropped": 0,
+      "withheld_after_drop": 0,
       "drops": {}
     },
     "reporter_contact": {
@@ -507,8 +513,11 @@
       "wrong_value": 0,
       "missed": 0,
       "false_find": 0,
+      "withheld": 0,
+      "asserted": 0,
       "found_with_valid_citation": 16,
       "absent_all_citations_dropped": 0,
+      "withheld_after_drop": 0,
       "drops": {}
     },
     "reporter_relationship": {
@@ -516,8 +525,11 @@
       "wrong_value": 0,
       "missed": 0,
       "false_find": 0,
+      "withheld": 0,
+      "asserted": 0,
       "found_with_valid_citation": 16,
       "absent_all_citations_dropped": 0,
+      "withheld_after_drop": 0,
       "drops": {}
     },
     "loss_date": {
@@ -525,8 +537,11 @@
       "wrong_value": 0,
       "missed": 0,
       "false_find": 0,
+      "withheld": 0,
+      "asserted": 0,
       "found_with_valid_citation": 20,
       "absent_all_citations_dropped": 0,
+      "withheld_after_drop": 0,
       "drops": {}
     },
     "loss_time": {
@@ -534,8 +549,11 @@
       "wrong_value": 0,
       "missed": 0,
       "false_find": 0,
+      "withheld": 0,
+      "asserted": 0,
       "found_with_valid_citation": 16,
       "absent_all_citations_dropped": 0,
+      "withheld_after_drop": 0,
       "drops": {}
     },
     "loss_location": {
@@ -543,8 +561,11 @@
       "wrong_value": 0,
       "missed": 0,
       "false_find": 0,
+      "withheld": 0,
+      "asserted": 0,
       "found_with_valid_citation": 20,
       "absent_all_citations_dropped": 0,
+      "withheld_after_drop": 0,
       "drops": {}
     },
     "loss_description": {
@@ -552,8 +573,11 @@
       "wrong_value": 0,
       "missed": 0,
       "false_find": 0,
+      "withheld": 0,
+      "asserted": 0,
       "found_with_valid_citation": 20,
       "absent_all_citations_dropped": 0,
+      "withheld_after_drop": 0,
       "drops": {}
     },
     "vehicle_year": {
@@ -561,8 +585,11 @@
       "wrong_value": 0,
       "missed": 0,
       "false_find": 0,
+      "withheld": 0,
+      "asserted": 0,
       "found_with_valid_citation": 16,
       "absent_all_citations_dropped": 0,
+      "withheld_after_drop": 0,
       "drops": {}
     },
     "vehicle_make": {
@@ -570,8 +597,11 @@
       "wrong_value": 0,
       "missed": 0,
       "false_find": 0,
+      "withheld": 0,
+      "asserted": 0,
       "found_with_valid_citation": 16,
       "absent_all_citations_dropped": 0,
+      "withheld_after_drop": 0,
       "drops": {}
     },
     "vehicle_model": {
@@ -579,8 +609,11 @@
       "wrong_value": 0,
       "missed": 0,
       "false_find": 0,
+      "withheld": 0,
+      "asserted": 0,
       "found_with_valid_citation": 16,
       "absent_all_citations_dropped": 0,
+      "withheld_after_drop": 0,
       "drops": {}
     },
     "driver_name": {
@@ -588,8 +621,11 @@
       "wrong_value": 0,
       "missed": 0,
       "false_find": 0,
+      "withheld": 0,
+      "asserted": 0,
       "found_with_valid_citation": 16,
       "absent_all_citations_dropped": 0,
+      "withheld_after_drop": 0,
       "drops": {}
     },
     "other_party_name": {
@@ -597,8 +633,11 @@
       "wrong_value": 0,
       "missed": 0,
       "false_find": 0,
+      "withheld": 0,
+      "asserted": 0,
       "found_with_valid_citation": 16,
       "absent_all_citations_dropped": 0,
+      "withheld_after_drop": 0,
       "drops": {}
     },
     "other_party_vehicle": {
@@ -606,8 +645,11 @@
       "wrong_value": 0,
       "missed": 0,
       "false_find": 0,
+      "withheld": 0,
+      "asserted": 0,
       "found_with_valid_citation": 16,
       "absent_all_citations_dropped": 0,
+      "withheld_after_drop": 0,
       "drops": {}
     },
     "other_party_insurer": {
@@ -615,8 +657,11 @@
       "wrong_value": 0,
       "missed": 0,
       "false_find": 0,
+      "withheld": 0,
+      "asserted": 0,
       "found_with_valid_citation": 12,
       "absent_all_citations_dropped": 0,
+      "withheld_after_drop": 0,
       "drops": {}
     },
     "injuries_reported": {
@@ -624,8 +669,11 @@
       "wrong_value": 0,
       "missed": 0,
       "false_find": 0,
+      "withheld": 0,
+      "asserted": 0,
       "found_with_valid_citation": 16,
       "absent_all_citations_dropped": 0,
+      "withheld_after_drop": 0,
       "drops": {}
     },
     "injuries_who": {
@@ -633,8 +681,11 @@
       "wrong_value": 0,
       "missed": 0,
       "false_find": 0,
+      "withheld": 0,
+      "asserted": 0,
       "found_with_valid_citation": 6,
       "absent_all_citations_dropped": 0,
+      "withheld_after_drop": 0,
       "drops": {}
     },
     "police_report_filed": {
@@ -642,8 +693,11 @@
       "wrong_value": 0,
       "missed": 0,
       "false_find": 0,
+      "withheld": 0,
+      "asserted": 0,
       "found_with_valid_citation": 16,
       "absent_all_citations_dropped": 0,
+      "withheld_after_drop": 0,
       "drops": {}
     },
     "police_report_number": {
@@ -651,8 +705,11 @@
       "wrong_value": 0,
       "missed": 0,
       "false_find": 0,
+      "withheld": 0,
+      "asserted": 0,
       "found_with_valid_citation": 6,
       "absent_all_citations_dropped": 0,
+      "withheld_after_drop": 0,
       "drops": {}
     }
   },

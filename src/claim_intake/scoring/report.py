@@ -26,7 +26,11 @@ _COLUMNS = (
 
 
 def accuracy(correct: int, scored: int) -> str:
-    """`18/20 (90%)`, the percent rounded half up to a whole number."""
+    """`18/20 (90%)`, the percent rounded half up to a whole number.
+
+    `scored` is `correct + wrong_value + missed + false_find`: `withheld` and
+    `asserted` are in neither part of the rate (spec 0010, AC-26).
+    """
     if scored == 0:
         return f"{correct}/0 (n/a)"
     percent = (200 * correct + scored) // (2 * scored)
@@ -51,7 +55,6 @@ def _header(baseline: Baseline, prompt_label: str) -> list[str]:
 
 
 def _table(baseline: Baseline) -> list[str]:
-    scored = _scored(baseline)
     width = max(len(name.value) for name in FieldName)
     widths = [
         max(len(column), len("20/20 (100%)") if column == "accuracy" else 5) for column in _COLUMNS
@@ -66,7 +69,7 @@ def _table(baseline: Baseline) -> list[str]:
             c.wrong_value,
             c.missed,
             c.false_find,
-            accuracy(c.correct, scored),
+            accuracy(c.correct, c.correct + c.wrong_value + c.missed + c.false_find),
             c.found_with_valid_citation,
             c.absent_all_citations_dropped,
             sum(c.drops.values()),

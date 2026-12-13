@@ -33,7 +33,8 @@ from claim_intake.units import split_units
 # Raise on any change to the matching rules or the counts, and rewrite
 # `baseline.json` in the same commit. 2: a field carrying a
 # `value_not_in_citation` drop is never `absent_all_citations_dropped`.
-SCORING_VERSION = 2
+# 3: an unsettled key is labelled `withheld` or `asserted` (spec 0010).
+SCORING_VERSION = 3
 
 # Reasons a citation is dropped after its value passed: when every citation of
 # a field drops for one of these, the model found a value but cited it wrongly.
@@ -42,9 +43,16 @@ CITATION_REASONS = frozenset({"wrong_type", "wrong_document", "bad_range", "text
 # so the field is never counted as `absent_all_citations_dropped`, even when
 # another of its citations failed a check.
 NOT_IN_CITATION = "value_not_in_citation"
+# Drops that say the model wrote no value for the field: a `withheld` field with
+# only these really was left empty, so it is not `withheld_after_drop`.
+NO_VALUE_REASONS = frozenset({"empty_value", "absent_value"})
 
 LABEL_COUNTS: tuple[Label, ...] = tuple(Label)
-INTEGRITY_COUNTS = ("found_with_valid_citation", "absent_all_citations_dropped")
+INTEGRITY_COUNTS = (
+    "found_with_valid_citation",
+    "absent_all_citations_dropped",
+    "withheld_after_drop",
+)
 
 
 @dataclass(frozen=True)
@@ -74,10 +82,7 @@ def current_fingerprint(packet: Packet, settings: ExtractionSettings) -> str:
 
 
 def score_packet(packet: Packet, recording: Recording) -> PacketResult:
-    """Replay one recording through the parser and label every field.
-
-    Raises `UnknownKeyStatusError` for a key status the rules do not score.
-    """
+    """Replay one recording through the parser and label every field."""
     if recording.outcome is not RunOutcome.SUCCEEDED or recording.raw_reply is None:
         return PacketResult(packet.packet_id, recording.outcome, {}, None)
     raw = recording.raw_reply
@@ -129,6 +134,9 @@ def tally(results: Sequence[PacketResult]) -> Counts:
                 integrity[name]["found_with_valid_citation"] += 1
             elif NOT_IN_CITATION not in reasons and reasons & CITATION_REASONS:
                 integrity[name]["absent_all_citations_dropped"] += 1
+            if result.labels.get(name) is Label.WITHHELD and reasons - NO_VALUE_REASONS:
+                # The model wrote a value, and the parser threw it away.
+                integrity[name]["withheld_after_drop"] += 1
 
     field_counts = {
         name: FieldCounts(
@@ -136,8 +144,11 @@ def tally(results: Sequence[PacketResult]) -> Counts:
             wrong_value=labels[name][Label.WRONG_VALUE],
             missed=labels[name][Label.MISSED],
             false_find=labels[name][Label.FALSE_FIND],
+            withheld=labels[name][Label.WITHHELD],
+            asserted=labels[name][Label.ASSERTED],
             found_with_valid_citation=integrity[name]["found_with_valid_citation"],
             absent_all_citations_dropped=integrity[name]["absent_all_citations_dropped"],
+            withheld_after_drop=integrity[name]["withheld_after_drop"],
             drops=dict(sorted(drops[name].items())),
         )
         for name in FieldName
