@@ -258,19 +258,61 @@ PHRASE_CUES: dict[FieldName, dict[Family, str]] = {
 }
 
 
+# Indirect injury sentences (spec 0010, `indirect_injury`): a body part symptom
+# or a treatment, after the injured person's name (`{}`). None holds "hurt",
+# "injur", a role word or a child line cue, and each means injuries: `yes`. The
+# claim's surface is the part after the name (`indirect_symptom`).
+INDIRECT_INJURY_PHRASES: dict[Family, tuple[str, ...]] = {
+    Family.INFORMAL_EMAIL: (
+        "{} needed stitches on one arm",
+        "{} has a sore neck and saw a doctor",
+        "{} went to the clinic with a sprained wrist",
+        "{} has bruised ribs from the seat belt",
+        "{} got a cut on the forehead cleaned at the clinic",
+    ),
+    Family.FORMAL_EMAIL: (
+        "{} was treated for whiplash at the hospital",
+        "{} received stitches to the left hand",
+        "{} was seen by a doctor for a sprained ankle",
+        "{} reported back pain and began physical therapy",
+        "{} was given a brace for a strained shoulder",
+    ),
+    Family.WEB_FORM: (
+        "{} saw a doctor for neck pain",
+        "{} has a broken finger in a splint",
+        "{} needed stitches on the chin",
+        "{} wears a sling for a sprained elbow",
+        "{} was treated for a bruised knee at a clinic",
+    ),
+}
+INDIRECT_INJURY_VALUE = "yes"
+
+
+def indirect_symptom(template: str) -> str:
+    """The symptom part of an indirect injury template: everything after the name."""
+    return template.removeprefix("{} ")
+
+
+def _indirect_symptoms() -> tuple[str, ...]:
+    return tuple(indirect_symptom(t) for ts in INDIRECT_INJURY_PHRASES.values() for t in ts)
+
+
 def phrase(field: FieldName, family: Family, value: str) -> str:
     """The phrase a family writes for one value of a phrase field."""
     return PHRASES[field][family][value]
 
 
 def all_phrases(field: FieldName, value: str | None = None) -> tuple[str, ...]:
-    """Every phrase of a field across families, or only those for one value."""
-    return tuple(
+    """Every phrase of a field across families, or only those for one value,
+    indirect injury symptoms included (spec 0010)."""
+    direct = tuple(
         text
         for by_value in PHRASES[field].values()
         for phrase_value, text in by_value.items()
         if value is None or phrase_value == value
     )
+    indirect = field is FieldName.INJURIES_REPORTED and value in (None, INDIRECT_INJURY_VALUE)
+    return direct + (_indirect_symptoms() if indirect else ())
 
 
 def parse_phrase(field: FieldName, surface: str) -> str | None:
@@ -280,6 +322,10 @@ def parse_phrase(field: FieldName, surface: str) -> str | None:
         for value, text in by_value.items():
             if normalize(text) == wanted:
                 return value
+    if field is FieldName.INJURIES_REPORTED and any(
+        normalize(symptom) == wanted for symptom in _indirect_symptoms()
+    ):
+        return INDIRECT_INJURY_VALUE
     return None
 
 

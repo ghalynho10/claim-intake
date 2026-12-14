@@ -202,12 +202,13 @@ def test_cue_missing_from_its_evidence_lines_is_reported(packet: Packet) -> None
 
 
 def test_two_claims_for_one_field_are_reported_not_raised(packet: Packet) -> None:
-    # covers: AC-2, AC-3 (verify_packet returns every problem as a list)
+    # covers: AC-2, AC-3 (verify_packet returns every problem as a list); spec 0010
+    # AC-9 (two unmarked claims are still refused)
     doc = document(packet)
     twice = claim(packet, FieldName.LOSS_DATE)
     broken = with_document(packet, claims=[*doc.claims, twice])
     problems = problems_for(verify_packet(broken, _before(packet)), FieldName.LOSS_DATE)
-    assert any("more than one claim" in p for p in problems)
+    assert any("2 claims with marks the rules do not allow" in p for p in problems)
 
 
 def test_source_ref_that_does_not_match_the_ids_is_reported(packet: Packet) -> None:

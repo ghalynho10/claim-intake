@@ -18,8 +18,13 @@ class OutputNotEmptyError(Exception):
 
 
 def packet_to_bytes(packet: Packet) -> bytes:
-    """Indented JSON in field declaration order, ending in a newline."""
-    return (packet.model_dump_json(indent=2) + "\n").encode("utf-8")
+    """Indented JSON in field declaration order, ending in a newline.
+
+    Default values are left out, so a starter packet, which has no mark, planted
+    line or tag, serialises to the same bytes as before those fields existed
+    (spec 0010, AC-2). Only those fields have defaults.
+    """
+    return (packet.model_dump_json(indent=2, exclude_defaults=True) + "\n").encode("utf-8")
 
 
 def packet_hash(packet: Packet) -> str:

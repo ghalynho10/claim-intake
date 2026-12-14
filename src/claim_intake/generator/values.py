@@ -9,6 +9,7 @@ spec 0003's Planning rules set them.
 """
 
 import random
+from dataclasses import dataclass
 from datetime import date
 
 from claim_intake.fields import FieldName
@@ -248,7 +249,20 @@ def has_insurer(index: int) -> bool:
     return index % 4 != 3
 
 
-def _draw(index: int, rng: random.Random) -> Scenario:
+@dataclass(frozen=True)
+class ForcedFacts:
+    """Facts a hard case needs (spec 0010, Forced facts), set over the index rules.
+
+    None keeps the index rule, so a starter packet, which forces nothing, draws
+    exactly the random numbers it always did.
+    """
+
+    injuries: str | None = None
+    police: str | None = None
+    insurer: bool | None = None
+
+
+def _draw(index: int, rng: random.Random, facts: ForcedFacts) -> Scenario:
     family = family_for(index)
     reporter, driver, other_party, passenger = _person_names(rng, 4)
     loss_day = date.fromordinal(
@@ -260,8 +274,9 @@ def _draw(index: int, rng: random.Random) -> Scenario:
         f"{rng.randrange(100, 1000)} {rng.choice(STREETS)}, "
         f"{rng.choice(CITIES)}, {rng.choice(STATES)}"
     )
-    injuries = injuries_truth(index)
-    police = police_truth(index)
+    injuries = facts.injuries or injuries_truth(index)
+    police = facts.police or police_truth(index)
+    insurer = has_insurer(index) if facts.insurer is None else facts.insurer
     return Scenario(
         policy_number=make_reference_number(rng),
         reporter_name=reporter,
@@ -277,7 +292,7 @@ def _draw(index: int, rng: random.Random) -> Scenario:
         driver_name=driver,
         other_party_name=other_party,
         other_party_vehicle=f"{other_make} {rng.choice(other_models)}",
-        other_party_insurer=rng.choice(INSURERS) if has_insurer(index) else None,
+        other_party_insurer=rng.choice(INSURERS) if insurer else None,
         injuries_reported=injuries,
         injuries_who=passenger if injuries == "yes" else None,
         police_report_filed=police,
@@ -303,14 +318,14 @@ def collisions(scenario: Scenario) -> list[tuple[FieldName, FieldName]]:
     return found
 
 
-def sample_scenario(index: int, rng: random.Random) -> Scenario:
+def sample_scenario(index: int, rng: random.Random, facts: ForcedFacts = ForcedFacts()) -> Scenario:
     """Draw the true facts of packet `index`, redrawing until no value collides.
 
     A redraw is part of sampling (the generator keeps going from where it is),
     not a retry of verification: verification never repairs a packet.
     """
     for _ in range(_MAX_DRAWS):
-        scenario = _draw(index, rng)
+        scenario = _draw(index, rng, facts)
         if not collisions(scenario):
             return scenario
     raise RuntimeError(f"no collision free scenario for packet index {index}")

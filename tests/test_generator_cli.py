@@ -28,6 +28,11 @@ from claim_intake.generator.verify import PacketVerificationError
 # to the generator means: copy the new digest here, then re read by hand only
 # the packets whose hash changed (spec 0003, AC-1 and AC-10).
 DEV_DIGEST = "c3ccbc069e55e9c5b937ef3e83f7fd2a6876f40e178fef94d7bfc2344af807a6"
+# The SHA 256 of all 70 packets (the 20 starter and the 50 hard ones, spec 0010
+# AC-3). The same rule: change it only on purpose, then re read by hand the
+# packets whose hash changed.
+FULL_DIGEST = "72c5ce912d9545c50f8be91b4acbb7a6724d6a2438652679f90b5075692fead5"
+FULL_COUNT = 70
 
 
 @pytest.fixture(scope="module")
@@ -53,6 +58,23 @@ def test_dev_set_digest_is_pinned(dev_set: list[Packet]) -> None:
         "If the change is deliberate, copy it into DEV_DIGEST and re read the packets "
         "whose hash changed."
     )
+
+
+def test_full_set_digest_is_pinned_in_process_and_by_the_command(tmp_path: Path) -> None:
+    """covers: spec 0010 AC-3. The command builds the 70 in another process, with
+    another hash seed, and its files give the same digest."""
+    digest = dataset_digest(generate_dataset(DEV_SEED, FULL_COUNT))
+    assert digest == FULL_DIGEST, (
+        f"full set bytes changed on Python {platform.python_version()}: new digest {digest}. "
+        "If the change is deliberate, copy it into FULL_DIGEST and re read the packets "
+        "whose hash changed."
+    )
+    out = tmp_path / "full"
+    result = _command(out, "--count", str(FULL_COUNT))
+    assert result.returncode == 0, result.stderr
+    from_disk = [read_packet(path) for path in sorted(out.glob("pkt-*.json"))]
+    assert len(from_disk) == FULL_COUNT
+    assert dataset_digest(from_disk) == FULL_DIGEST
 
 
 def test_command_writes_twenty_files_equal_to_the_in_process_set(

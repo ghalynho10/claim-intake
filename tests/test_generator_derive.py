@@ -57,7 +57,7 @@ def test_claim_order_does_not_change_the_key(scenario: Scenario) -> None:
 def test_two_claims_for_one_field_raise_naming_the_field_not_the_value(
     scenario: Scenario,
 ) -> None:
-    # Conflicting claims are feature 11's; the starter key refuses them loudly.
+    # Two unmarked claims are outside spec 0010's Derivation table: refused loudly.
     claims = [_claim(FieldName.LOSS_DATE, "2026-03-14"), _claim(FieldName.LOSS_DATE, "2026-03-15")]
     with pytest.raises(ValueError, match="loss_date") as caught:
         derive_expected(scenario, claims)
