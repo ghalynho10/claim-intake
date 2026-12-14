@@ -94,7 +94,8 @@ def test_three_perfect_recordings_score_and_match_their_baseline(
     assert "scored 3/3, failed 0" in out
     assert "baseline: equal" in out
     row = next(line for line in out.splitlines() if line.startswith("loss_date "))
-    assert row.split()[1:6] == ["3", "0", "0", "0", "3/3"]
+    # correct, wrong_value, missed, false_find, withheld, asserted, accuracy
+    assert row.split()[1:8] == ["3", "0", "0", "0", "0", "0", "3/3"]
     baseline = read_baseline(tmp_path)
     assert baseline is not None
     assert baseline.field_counts[F.LOSS_DATE].correct == 3
@@ -143,7 +144,7 @@ def test_a_refused_or_failed_recording_is_a_failed_packet_apart_from_misses(
     assert _score(packets, tmp_path, update=True) == 0
     out = capsys.readouterr().out
     assert "scored 1/3, failed 2: pkt-002 refused, pkt-003 truncated" in out
-    assert "misses (packet, field, label):\n  none" in out
+    assert "misses (packet, field, label, [tag]):\n  none" in out
     baseline = read_baseline(tmp_path)
     assert baseline is not None
     assert baseline.packet_results["pkt-002"].fields == {}
@@ -355,8 +356,9 @@ def test_the_report_shows_drops_by_reason_and_unattributed(
     assert "drops by reason:\n  not_allowed_value: 1\n  text_mismatch: 1\n  uncited_value: 3" in out
     assert "unattributed drops:\n  ambiguous_block: 1" in out
     assert "  pkt-001  vehicle_make  missed" in out
+    assert out.splitlines()[3] == "starter packets (scored 1/1):"
     for column in ("found_with_valid_citation", "absent_all_citations_dropped", "drops"):
-        assert column in out.splitlines()[3]
+        assert column in out.splitlines()[4]
 
 
 # --- AC-4: no values in any output ----------------------------------------------------
@@ -768,7 +770,8 @@ def test_unsettled_labels_are_outside_the_accuracy_rate(
     assert _score(packets, tmp_path, update=True) == 0
     out = capsys.readouterr().out
     row = next(line for line in out.splitlines() if line.startswith("loss_date "))
-    assert row.split()[1:6] == ["2", "0", "0", "0", "2/2"]
+    # correct, wrong_value, missed, false_find, withheld, asserted, accuracy
+    assert row.split()[1:8] == ["2", "0", "0", "0", "0", "1", "2/2"]
 
 
 def test_a_value_the_parser_dropped_counts_as_withheld_after_drop() -> None:

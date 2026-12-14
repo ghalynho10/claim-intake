@@ -14,7 +14,7 @@ from typing import Literal
 from claim_intake.config import ExtractionSettings
 from claim_intake.db.states import RunOutcome
 from claim_intake.fields import FieldName
-from claim_intake.generator.models import Packet, document_text
+from claim_intake.generator.models import Packet, Tag, document_text
 from claim_intake.llm.anthropic_client import build_request, request_fingerprint
 from claim_intake.llm.parse import ParsedReply, attempt_outcome, parse_reply
 from claim_intake.llm.prompt import PROMPT_HASH
@@ -158,6 +158,85 @@ def tally(results: Sequence[PacketResult]) -> Counts:
         unattributed_drops=dict(sorted(unattributed.items())),
         failed_packets={outcome: failed[outcome] for outcome in FAILED_OUTCOMES},
     )
+
+
+# --- groups and tags (spec 0010, Report) -------------------------------------------
+
+# The labels a field's score counts as an error.
+ERROR_LABELS = frozenset({Label.WRONG_VALUE, Label.MISSED, Label.FALSE_FIND})
+
+
+def split_groups(
+    results: Sequence[PacketResult], packets: Sequence[Packet]
+) -> tuple[list[PacketResult], list[PacketResult]]:
+    """The starter packets' results (no tag), then the hard packets' (any tag)."""
+    tagged = {p.packet_id for p in packets if p.tags}
+    starter = [r for r in results if r.packet_id not in tagged]
+    hard = [r for r in results if r.packet_id in tagged]
+    return starter, hard
+
+
+@dataclass(frozen=True)
+class TagRow:
+    """One tag's figures: its packets, the labels of the fields it counts, and the
+    errors on every other field of those packets (`other field errors`)."""
+
+    tag: Tag
+    scored: int
+    failed: int
+    labels: dict[Label, int]
+    other_field_errors: int
+
+
+def tag_rows(results: Sequence[PacketResult], packets: Sequence[Packet]) -> list[TagRow]:
+    """One row per tag the packets carry, in `Tag` order. A label counts in the
+    row only on a field the tag counts; an error on any other field of the same
+    packet adds to `other_field_errors`, a count, not a cause."""
+    tags = {p.packet_id: p.tags for p in packets}
+    rows: list[TagRow] = []
+    for tag in Tag:
+        tagged = [
+            (result, packet_tag)
+            for result in results
+            for packet_tag in tags.get(result.packet_id, ())
+            if packet_tag.tag is tag
+        ]
+        if not tagged:
+            continue
+        labels: Counter[Label] = Counter()
+        other = 0
+        for result, packet_tag in tagged:
+            for name, label in result.labels.items():
+                if name in packet_tag.fields:
+                    labels[label] += 1
+                elif label in ERROR_LABELS:
+                    other += 1
+        scored = sum(1 for result, _ in tagged if result.scored)
+        rows.append(
+            TagRow(
+                tag=tag,
+                scored=scored,
+                failed=len(tagged) - scored,
+                labels={label: labels[label] for label in Label},
+                other_field_errors=other,
+            )
+        )
+    return rows
+
+
+def withheld_drop_reasons(results: Sequence[PacketResult]) -> dict[str, int]:
+    """For `withheld` fields whose value the parser dropped: how many fields had
+    each drop reason. A field with two reasons counts under both."""
+    reasons: Counter[str] = Counter()
+    for result in results:
+        if result.parsed is None:
+            continue
+        for name, label in result.labels.items():
+            if label is not Label.WITHHELD:
+                continue
+            field_reasons = {d.reason for d in result.parsed.drops if d.field is name}
+            reasons.update(field_reasons - NO_VALUE_REASONS)
+    return dict(sorted(reasons.items()))
 
 
 def make_baseline(results: Sequence[PacketResult]) -> Baseline:

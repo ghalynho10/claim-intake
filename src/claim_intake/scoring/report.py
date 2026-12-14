@@ -1,14 +1,25 @@
 """The text the score command prints. Pure, and built only from counts, labels,
-packet ids and field names: no claim value or text can reach it (AC-4)."""
+packet ids, tags and field names: no claim value or text can reach it (AC-4;
+spec 0010, AC-33)."""
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from claim_intake.db.states import RunOutcome
 from claim_intake.fields import FieldName
-from claim_intake.scoring.files import Baseline
+from claim_intake.generator.models import Packet
+from claim_intake.scoring.files import Baseline, FieldCounts
 from claim_intake.scoring.match import Label
-from claim_intake.scoring.score import Diff, RecordingProblem
+from claim_intake.scoring.score import (
+    Diff,
+    PacketResult,
+    RecordingProblem,
+    TagRow,
+    split_groups,
+    tag_rows,
+    tally,
+    withheld_drop_reasons,
+)
 
 # Fixed text: `--all` takes only missing or stale packets.
 RECORD_COMMAND = "uv run --env-file .env python -m claim_intake.scoring record --all"
@@ -18,10 +29,28 @@ _COLUMNS = (
     "wrong_value",
     "missed",
     "false_find",
+    "withheld",
+    "asserted",
     "accuracy",
     "found_with_valid_citation",
     "absent_all_citations_dropped",
     "drops",
+)
+_TAG_LABELS = (
+    Label.CORRECT,
+    Label.WRONG_VALUE,
+    Label.MISSED,
+    Label.FALSE_FIND,
+    Label.WITHHELD,
+    Label.ASSERTED,
+)
+_TAG_COLUMNS = ("scored", "failed", *(label.value for label in _TAG_LABELS), "other field errors")
+
+# One line each, printed beside the figures (spec 0010, AC-30).
+WITHHELD_MEANS = "the key is unsettled and the parser ended with no value"
+ASSERTED_MEANS = "the key is unsettled and the parser ended with a value"
+UNSETTLED_TITLE = (
+    "unsettled keys (conflicting, ambiguous or unreadable), outside the accuracy rate:"
 )
 
 
@@ -54,31 +83,79 @@ def _header(baseline: Baseline, prompt_label: str) -> list[str]:
     return [f"scoring version {baseline.scoring_version} · prompt {prompt_label}", line]
 
 
-def _table(baseline: Baseline) -> list[str]:
+def _row(first: str, width: int, cells: Sequence[object], widths: Sequence[int]) -> str:
+    return f"{first:<{width}}  " + "  ".join(
+        f"{v!s:>{w}}" for v, w in zip(cells, widths, strict=True)
+    )
+
+
+def _table(title: str, results: Sequence[PacketResult]) -> list[str]:
+    """One per field table over a group of packets, or one line when it is empty."""
+    if not results:
+        return [f"{title}: none"]
+    scored = sum(1 for r in results if r.scored)
+    field_counts: Mapping[FieldName, FieldCounts] = tally(results).field_counts
     width = max(len(name.value) for name in FieldName)
     widths = [
         max(len(column), len("20/20 (100%)") if column == "accuracy" else 5) for column in _COLUMNS
     ]
-    rows = [
-        f"{'field':<{width}}  "
-        + "  ".join(f"{c:>{w}}" for c, w in zip(_COLUMNS, widths, strict=True))
-    ]
-    for name, c in baseline.field_counts.items():
+    rows = [f"{title} (scored {scored}/{len(results)}):", _row("field", width, _COLUMNS, widths)]
+    for name, c in field_counts.items():
         cells = (
             c.correct,
             c.wrong_value,
             c.missed,
             c.false_find,
+            c.withheld,
+            c.asserted,
             accuracy(c.correct, c.correct + c.wrong_value + c.missed + c.false_find),
             c.found_with_valid_citation,
             c.absent_all_citations_dropped,
             sum(c.drops.values()),
         )
-        rows.append(
-            f"{name.value:<{width}}  "
-            + "  ".join(f"{v:>{w}}" for v, w in zip(cells, widths, strict=True))
-        )
+        rows.append(_row(name.value, width, cells, widths))
     return rows
+
+
+def _unsettled(baseline: Baseline, results: Sequence[PacketResult]) -> list[str]:
+    """Totals of `withheld` and `asserted`, each with its meaning, and the
+    `withheld` fields whose value the parser dropped, by reason (AC-27, AC-30)."""
+    counts = baseline.field_counts.values()
+    withheld = sum(c.withheld for c in counts)
+    asserted = sum(c.asserted for c in counts)
+    after_drop = sum(c.withheld_after_drop for c in counts)
+    lines = [
+        UNSETTLED_TITLE,
+        f"  withheld: {withheld}  ({WITHHELD_MEANS})",
+        f"  asserted: {asserted}  ({ASSERTED_MEANS})",
+        f"  withheld after a dropped value: {after_drop}, by drop reason"
+        " (a field with two reasons counts under both):",
+    ]
+    reasons = withheld_drop_reasons(results)
+    lines += [f"    {reason}: {n}" for reason, n in reasons.items()] or ["    none"]
+    return lines
+
+
+def _tags(rows: Sequence[TagRow]) -> list[str]:
+    """One row per tag, over that tag's counted fields only, then the errors on
+    every other field of its packets (AC-29, AC-42)."""
+    if not rows:
+        return ["per tag: none"]
+    width = max(len("tag"), *(len(row.tag.value) for row in rows))
+    widths = [max(len(column), 3) for column in _TAG_COLUMNS]
+    lines = [
+        "per tag (labels over the tag's counted fields; other field errors over the rest):",
+        _row("tag", width, _TAG_COLUMNS, widths),
+    ]
+    for row in rows:
+        cells = (
+            row.scored,
+            row.failed,
+            *(row.labels[label] for label in _TAG_LABELS),
+            row.other_field_errors,
+        )
+        lines.append(_row(row.tag.value, width, cells, widths))
+    return lines
 
 
 def _drops(baseline: Baseline) -> list[str]:
@@ -92,27 +169,44 @@ def _drops(baseline: Baseline) -> list[str]:
     return lines
 
 
-def _misses(baseline: Baseline) -> list[str]:
+def _misses(baseline: Baseline, packets: Sequence[Packet]) -> list[str]:
+    """Every error and every `asserted` field; a hard packet's line ends with its
+    tag. A `withheld` field is not a miss (AC-39, AC-40)."""
+    tags = {p.packet_id: ", ".join(t.tag.value for t in p.tags) for p in packets}
     misses = [
-        f"  {pid}  {name.value}  {label.value}"
+        f"  {pid}  {name.value}  {label.value}" + (f"  [{tags[pid]}]" if tags.get(pid) else "")
         for pid, entry in baseline.packet_results.items()
         for name, label in entry.fields.items()
-        if label is not Label.CORRECT
+        if label not in (Label.CORRECT, Label.WITHHELD)
     ]
-    return ["misses (packet, field, label):", *(misses or ["  none"])]
+    return ["misses (packet, field, label, [tag]):", *(misses or ["  none"])]
 
 
-def report_text(baseline: Baseline, prompt_label: str) -> str:
-    """The score report: header, per field table, drops, then misses."""
+def report_text(
+    baseline: Baseline,
+    results: Sequence[PacketResult],
+    packets: Sequence[Packet],
+    prompt_label: str,
+) -> str:
+    """The score report (spec 0010, Report): header, a per field table for the
+    starter packets and one for the hard packets, unsettled keys, the per tag
+    table, drops, then misses. `baseline` is `make_baseline(results)`."""
+    starter, hard = split_groups(results, packets)
     return "\n".join(
         [
             *_header(baseline, prompt_label),
             "",
-            *_table(baseline),
+            *_table("starter packets", starter),
+            "",
+            *_table("hard packets", hard),
+            "",
+            *_unsettled(baseline, results),
+            "",
+            *_tags(tag_rows(results, packets)),
             "",
             *_drops(baseline),
             "",
-            *_misses(baseline),
+            *_misses(baseline, packets),
         ]
     )
 

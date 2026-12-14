@@ -62,7 +62,7 @@ def run_score(
         assert isinstance(recording, Recording)  # check_recordings passed
         results.append(score_packet(packet, recording))
     current = make_baseline(results)
-    print(report_text(current, PROMPT_LABEL))
+    print(report_text(current, results, packets, PROMPT_LABEL))
     print()
 
     if update_baseline:
