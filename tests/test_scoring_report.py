@@ -18,7 +18,7 @@ from claim_intake.scoring import __main__ as command
 from claim_intake.scoring.files import write_recording
 from claim_intake.scoring.match import Label
 from claim_intake.scoring.report import ASSERTED_MEANS, WITHHELD_MEANS, report_text
-from claim_intake.scoring.score import PacketResult, make_baseline, tag_rows
+from claim_intake.scoring.score import PacketResult, make_baseline, tag_rows, tally
 from intake_helpers import dev_packet, packet_lines
 from scoring_helpers import dev_packets, recording, scoring_settings
 
@@ -149,6 +149,24 @@ def test_withheld_after_a_drop_is_split_by_drop_reason(packets: list[Packet]) ->
     section = _section(_report(results, packets), "unsettled keys")
     assert section[3].startswith("  withheld after a dropped value: 1, by drop reason")
     assert section[4:] == ["    text_mismatch: 1", "    value_not_in_citation: 1"]
+
+
+@pytest.mark.parametrize("reason", ["empty_value", "absent_value"])
+def test_a_drop_that_means_no_value_is_not_withheld_after_drop(
+    packets: list[Packet], reason: str
+) -> None:
+    """covers: AC-27 (spec 0010, Scoring: `withheld_after_drop` is a `withheld`
+    field with any drop other than `empty_value` or `absent_value`)."""
+    results = [_result(packets[1], {F.LOSS_DATE: Label.WITHHELD}, (Drop(F.LOSS_DATE, reason),))]
+    counts = tally(results).field_counts[F.LOSS_DATE]
+    assert (counts.withheld, counts.withheld_after_drop) == (1, 0)
+
+
+def test_one_real_drop_beside_an_empty_value_still_counts_once(packets: list[Packet]) -> None:
+    """covers: AC-27. The field counts once, however many drops it has."""
+    drops = (Drop(F.LOSS_DATE, "empty_value"), Drop(F.LOSS_DATE, "uncited_value"))
+    results = [_result(packets[1], {F.LOSS_DATE: Label.WITHHELD}, drops)]
+    assert tally(results).field_counts[F.LOSS_DATE].withheld_after_drop == 1
 
 
 # --- AC-29, AC-42: the per tag table --------------------------------------------

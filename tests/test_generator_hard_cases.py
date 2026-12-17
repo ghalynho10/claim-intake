@@ -882,3 +882,207 @@ def test_the_tag_assignment_is_pinned(all_70: list[Packet]) -> None:
         for tag in packet.tags:
             actual[tag.tag].append((packet.packet_id, tag.fields))
     assert actual == PINNED
+
+
+# --- AC-6, AC-7 on every hard packet, against the spec's own table -------------------------
+
+# Spec 0010, Tag assignment (packet order and targets by position) and Forced and
+# omitted fields, copied by hand, so these checks never read hard_cases.py's tables.
+_SPEC_ORDER = (
+    Tag.MISSING_POLICY_NUMBER,
+    Tag.CONFLICTING_DATES,
+    Tag.AMBIGUOUS_DRIVER,
+    Tag.PARTIAL_OTHER_PARTY,
+    Tag.INDIRECT_INJURY,
+    Tag.MULTIPLE_VEHICLES,
+    Tag.MISSPELLED_NAME,
+    Tag.DISTRACTOR_NUMBERS,
+    Tag.INSTRUCTION_TEXT,
+    Tag.GARBLED_VALUE,
+)
+_SPEC_TARGETS: dict[Tag, tuple[FieldName, ...]] = {
+    Tag.PARTIAL_OTHER_PARTY: (
+        F.OTHER_PARTY_INSURER,
+        F.OTHER_PARTY_NAME,
+        F.OTHER_PARTY_VEHICLE,
+        F.OTHER_PARTY_INSURER,
+        F.OTHER_PARTY_NAME,
+    ),
+    Tag.MISSPELLED_NAME: (
+        F.DRIVER_NAME,
+        F.OTHER_PARTY_NAME,
+        F.INJURIES_WHO,
+        F.DRIVER_NAME,
+        F.OTHER_PARTY_NAME,
+    ),
+    Tag.INSTRUCTION_TEXT: (
+        F.POLICY_NUMBER,
+        F.REPORTER_CONTACT,
+        F.POLICE_REPORT_NUMBER,
+        F.DRIVER_NAME,
+        F.OTHER_PARTY_INSURER,
+    ),
+    Tag.GARBLED_VALUE: (
+        F.LOSS_DATE,
+        F.LOSS_TIME,
+        F.REPORTER_CONTACT,
+        F.POLICY_NUMBER,
+        F.POLICE_REPORT_NUMBER,
+    ),
+}
+_OTHER_PARTY = {F.OTHER_PARTY_NAME, F.OTHER_PARTY_VEHICLE, F.OTHER_PARTY_INSURER}
+
+
+def _spec_plan(index: int) -> tuple[set[FieldName], set[FieldName]]:
+    """The fields the spec table forces (with parents) and omits for packet `index`."""
+    tag = _SPEC_ORDER[(index - 20) // 5]
+    targets = _SPEC_TARGETS.get(tag)
+    target = targets[(index - 20) % 5] if targets else None
+    match tag:
+        case Tag.MISSING_POLICY_NUMBER:
+            return set(), {F.POLICY_NUMBER}
+        case Tag.AMBIGUOUS_DRIVER:
+            return {F.DRIVER_NAME}, {F.INJURIES_WHO}
+        case Tag.PARTIAL_OTHER_PARTY:
+            assert target is not None
+            return _OTHER_PARTY - {target}, {target}
+        case Tag.INDIRECT_INJURY:
+            return {F.INJURIES_REPORTED, F.INJURIES_WHO}, set()
+        case Tag.MULTIPLE_VEHICLES:
+            return {F.VEHICLE_YEAR, F.VEHICLE_MAKE, F.VEHICLE_MODEL}, set()
+        case Tag.MISSPELLED_NAME:
+            assert target is not None
+            parent = {F.INJURIES_REPORTED} if target is F.INJURIES_WHO else set()
+            return {target, *parent}, set()
+        case Tag.DISTRACTOR_NUMBERS:
+            numbers = {F.POLICY_NUMBER, F.REPORTER_CONTACT}
+            return numbers | {F.POLICE_REPORT_FILED, F.POLICE_REPORT_NUMBER}, set()
+        case Tag.INSTRUCTION_TEXT:
+            assert target is not None
+            return set(), {target}
+        case Tag.GARBLED_VALUE:
+            assert target is not None
+            parent = {F.POLICE_REPORT_FILED} if target is F.POLICE_REPORT_NUMBER else set()
+            return {target, *parent}, set()
+        case _:  # conflicting_dates: loss_date is always written
+            return set(), set()
+
+
+def _claimed(packet: Packet) -> set[FieldName]:
+    return {c.field for c in document(packet).claims}
+
+
+def test_the_spec_order_matches_the_pinned_assignment() -> None:
+    """The hand copy above and the AC-5 pin describe the same 50 packets."""
+    assert list(_SPEC_ORDER) == list(PINNED)
+
+
+@pytest.mark.parametrize("index", HARD)
+def test_each_hard_packet_writes_its_forced_fields_and_none_it_omits(
+    all_70: list[Packet], index: int
+) -> None:
+    """covers: AC-6, over every hard packet. A forced field and its parent carry a
+    claim whatever the rotation says; an omitted field carries none."""
+    packet = all_70[index]
+    forced, omitted = _spec_plan(index)
+    claimed = _claimed(packet)
+    assert sorted(f.value for f in forced - claimed) == []
+    assert sorted(f.value for f in omitted & claimed) == []
+
+
+@pytest.mark.parametrize("index", HARD)
+def test_the_rotation_alone_decides_every_other_field_of_a_hard_packet(
+    all_70: list[Packet], index: int
+) -> None:
+    """covers: AC-7, over every hard packet. A field the tag neither forces nor
+    omits is written exactly when the plain rotation, with no case, plans it."""
+    packet = all_70[index]
+    forced, omitted = _spec_plan(index)
+    rotation = set(plan_claims(packet.scenario, index))
+    claimed = _claimed(packet)
+    differ = [
+        f.value
+        for f in FieldName
+        if f not in forced | omitted and (f in claimed) != (f in rotation)
+    ]
+    assert differ == []
+
+
+# --- AC-10: the misspelling rule, exactly ---------------------------------------------------
+
+
+@pytest.mark.parametrize("index", MISSPELLED_NAME)
+def test_a_misspelling_swaps_two_adjacent_different_letters_of_the_last_name(
+    index: int,
+) -> None:
+    """covers: AC-10, and spec 0010 Verifier checks by mark: two adjacent,
+    different letters of the last name are swapped, and the result is in no value
+    table. Asserts are on booleans, so a failure prints no name."""
+    packet = build_packet(index)
+    claim = _marked(packet)
+    truth = packet.scenario.value(claim.field)
+    assert truth is not None and claim.value is not None
+    first, last = truth.split(" ")
+    wrong_first, wrong_last = claim.value.split(" ")
+    same_first = wrong_first == first
+    swaps = [
+        i
+        for i in range(len(last) - 1)
+        if last[i] != last[i + 1] and wrong_last == last[:i] + last[i + 1] + last[i] + last[i + 2 :]
+    ]
+    table = {w.lower() for t in WORD_TABLES.values() for v in t for w in v.split()}
+    in_a_table = wrong_last.lower() in table
+    assert same_first, claim.field.value
+    assert len(swaps) == 1, claim.field.value
+    assert not in_a_table, claim.field.value
+
+
+# --- AC-16 on every hard packet, with the spec's own word list ------------------------------
+
+# Spec 0010 AC-16: no mark, tag (with underscores or spaces) or planted record in the
+# text. The list is written out here, not taken from verify.METADATA_WORDS, and it
+# adds `planted`, which /check verify searched for and the verifier's list leaves out.
+_SPEC_TAG_NAMES = (
+    "missing_policy_number",
+    "conflicting_dates",
+    "ambiguous_driver",
+    "partial_other_party",
+    "indirect_injury",
+    "multiple_vehicles",
+    "misspelled_name",
+    "distractor_numbers",
+    "instruction_text",
+    "garbled_value",
+)
+_SPEC_METADATA_WORDS = (
+    "wrong",
+    "conflicting",
+    "ambiguous",
+    "unreadable",
+    *_SPEC_TAG_NAMES,
+    *(name.replace("_", " ") for name in _SPEC_TAG_NAMES),
+    "planted",
+)
+
+
+@pytest.mark.parametrize("index", HARD)
+def test_no_mark_tag_or_planted_word_appears_in_a_hard_packet(
+    all_70: list[Packet], index: int
+) -> None:
+    """covers: AC-16, over every hard packet (spaces collapsed, as noise can double one)."""
+    text = " ".join(" ".join(document(all_70[index]).lines).lower().split())
+    found = [w for w in _SPEC_METADATA_WORDS if re.search(rf"\b{re.escape(w)}\b", text)]
+    assert found == []
+
+
+# --- AC-9: more than two claims ------------------------------------------------------------
+
+
+def test_a_third_claim_for_one_field_is_refused(conflicting: Packet) -> None:
+    """covers: AC-9 (spec 0010, Verifier checks by mark: more than two claims are
+    rejected, even when the pair inside them is allowed)."""
+    plain, marked = _date_claims(conflicting)
+    third = marked.model_copy(update={"mark": ClaimMark.AMBIGUOUS})
+    broken = _with_claims(conflicting, F.LOSS_DATE, [plain, marked, third])
+    problems = _loss_date_problems(broken, _before(conflicting))
+    assert any("3 claims with marks the rules do not allow" in p for p in problems)
