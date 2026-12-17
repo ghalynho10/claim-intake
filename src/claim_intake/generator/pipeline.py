@@ -33,7 +33,7 @@ from claim_intake.generator.values import sample_scenario
 from claim_intake.generator.verify import PacketVerificationError, verify_packet
 
 DEV_SEED = 2026
-DEV_COUNT = 20
+DEV_COUNT = 70
 DOCUMENT_ID = "doc-1"
 
 

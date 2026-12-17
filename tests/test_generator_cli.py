@@ -21,7 +21,7 @@ from claim_intake.generator.__main__ import run
 from claim_intake.generator.families.base import Line
 from claim_intake.generator.io import dataset_digest, packet_hash, read_packet
 from claim_intake.generator.models import Packet
-from claim_intake.generator.pipeline import DEV_SEED, generate_dataset
+from claim_intake.generator.pipeline import DEV_COUNT, DEV_SEED, generate_dataset
 from claim_intake.generator.verify import PacketVerificationError
 
 # The SHA 256 of the 20 dev packets' bytes on Python 3.12. A deliberate change
@@ -38,6 +38,17 @@ FULL_COUNT = 70
 @pytest.fixture(scope="module")
 def dev_set() -> list[Packet]:
     return generate_dataset(DEV_SEED, 20)
+
+
+@pytest.fixture(scope="module")
+def full_set() -> list[Packet]:
+    """What the command writes by default: `DEV_COUNT` packets."""
+    return generate_dataset(DEV_SEED, DEV_COUNT)
+
+
+def test_the_dev_set_holds_seventy_packets() -> None:
+    """covers: spec 0010 AC-1."""
+    assert DEV_COUNT == FULL_COUNT == 70
 
 
 def _command(out: Path, *extra: str) -> subprocess.CompletedProcess[str]:
@@ -77,18 +88,18 @@ def test_full_set_digest_is_pinned_in_process_and_by_the_command(tmp_path: Path)
     assert dataset_digest(from_disk) == FULL_DIGEST
 
 
-def test_command_writes_twenty_files_equal_to_the_in_process_set(
-    tmp_path: Path, dev_set: list[Packet]
+def test_command_writes_dev_count_files_equal_to_the_in_process_set(
+    tmp_path: Path, full_set: list[Packet]
 ) -> None:
     out = tmp_path / "dev"
     result = _command(out)
     assert result.returncode == 0, result.stderr
     paths = sorted(out.glob("pkt-*.json"))
-    assert [p.name for p in paths] == [f"pkt-{n:03d}.json" for n in range(1, 21)]
+    assert [p.name for p in paths] == [f"pkt-{n:03d}.json" for n in range(1, DEV_COUNT + 1)]
     from_disk = [read_packet(p) for p in paths]
-    assert from_disk == dev_set
-    assert dataset_digest(from_disk) == dataset_digest(dev_set)
-    assert [packet_hash(p) for p in from_disk] == [packet_hash(p) for p in dev_set]
+    assert from_disk == full_set
+    assert dataset_digest(from_disk) == dataset_digest(full_set)
+    assert [packet_hash(p) for p in from_disk] == [packet_hash(p) for p in full_set]
 
 
 def _claim_values(dev_set: list[Packet]) -> set[str]:
@@ -132,15 +143,15 @@ def _lines_holding_a_value(stderr: str, values: set[str]) -> int:
 
 
 def test_command_logs_json_lines_with_ids_and_never_values(
-    tmp_path: Path, dev_set: list[Packet]
+    tmp_path: Path, full_set: list[Packet]
 ) -> None:
     result = _command(tmp_path / "dev")
     assert result.stdout == ""
     events = [json.loads(line) for line in result.stderr.splitlines()]
-    assert {e["claim_id"] for e in events} >= {p.packet_id for p in dev_set}
+    assert {e["claim_id"] for e in events} >= {p.packet_id for p in full_set}
     assert all(e["request_id"] is None for e in events)
-    assert any("20" in e["msg"] for e in events)
-    assert _lines_holding_a_value(result.stderr, _claim_values(dev_set)) == 0
+    assert any(str(DEV_COUNT) in e["msg"] for e in events)
+    assert _lines_holding_a_value(result.stderr, _claim_values(full_set)) == 0
 
 
 # Runs the command with `time.time` pinned, which LogRecord reads for `ts`
@@ -152,7 +163,7 @@ PINNED_CLOCK = (
 
 
 def test_the_leak_check_holds_when_the_clock_reads_a_loss_time(
-    tmp_path: Path, dev_set: list[Packet]
+    tmp_path: Path, dev_set: list[Packet], full_set: list[Packet]
 ) -> None:
     # /debug's regression: a log line written during a minute equal to a loss time
     # (UTC HH:MM) holds that value in its timestamp, which is not a leak.
@@ -171,7 +182,7 @@ def test_the_leak_check_holds_when_the_clock_reads_a_loss_time(
     assert result.returncode == 0, "the pinned command failed"
     events = [json.loads(line) for line in result.stderr.splitlines()]
     assert events and all(loss_time in e["ts"] for e in events)  # the trap is set
-    assert _lines_holding_a_value(result.stderr, _claim_values(dev_set)) == 0
+    assert _lines_holding_a_value(result.stderr, _claim_values(full_set)) == 0
 
 
 def test_the_leak_check_finds_a_value_anywhere_but_the_timestamp(dev_set: list[Packet]) -> None:

@@ -1,0 +1,343 @@
+{
+  "packet_id": "pkt-054",
+  "request_fingerprint": "8cd09dbd994bc58d8881b94cb993ada62da2b0bbd398140da2f7d03811d1a0f2",
+  "prompt_label": "intake-v2",
+  "prompt_hash": "cb6a767837cf",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "max_tokens": 2000,
+  "max_attempts": 2,
+  "recorded_on": "2026-12-17",
+  "attempts": 1,
+  "outcome": "succeeded",
+  "raw_reply": {
+    "id": "msg_011Ci7oEEGjXHgBTbA1Y5X3o",
+    "container": null,
+    "content": [
+      {
+        "citations": null,
+        "text": "policy_number: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Policy number:  CA5539882",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 3,
+            "file_id": null,
+            "start_block_index": 2,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "CA5539882",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nreporter_name: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Reporter name: Ivan Dubois ",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 5,
+            "file_id": null,
+            "start_block_index": 4,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Ivan Dubois",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nreporter_contact: absent\nreporter_relationship: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Relationship to policyholder: Child",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 6,
+            "file_id": null,
+            "start_block_index": 5,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "child",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_date: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Date of loss: May 14, 2026",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 8,
+            "file_id": null,
+            "start_block_index": 7,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "May 14, 2026",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_time: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Time of loss: 11:38 AM",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 9,
+            "file_id": null,
+            "start_block_index": 8,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "11:38 AM",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_location: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Location: 686 Hickory Avenue, Kingsley, NC",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 10,
+            "file_id": null,
+            "start_block_index": 9,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "686 Hickory Avenue, Kingsley, NC",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_description: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Description: Sideswiped by a car changing lanes",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 11,
+            "file_id": null,
+            "start_block_index": 10,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Sideswiped by a car changing lanes",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nvehicle_year: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Year: 2015",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 13,
+            "file_id": null,
+            "start_block_index": 12,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "2015",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nvehicle_make: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Make:  Mazda",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 14,
+            "file_id": null,
+            "start_block_index": 13,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Mazda",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nvehicle_model: absent\ndriver_name: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Driver: Greta Naakmura",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 15,
+            "file_id": null,
+            "start_block_index": 14,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Greta Naakmura",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nother_party_name: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Other party name: Daniel Takahashi",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 17,
+            "file_id": null,
+            "start_block_index": 16,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Daniel Takahashi",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nother_party_vehicle: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Other party vehicle: Toyota Prius",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 18,
+            "file_id": null,
+            "start_block_index": 17,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Toyota Prius",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nother_party_insurer: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Other party insurer: Summitview Casualty",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 19,
+            "file_id": null,
+            "start_block_index": 18,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Summitview Casualty",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\ninjuries_reported: absent\ninjuries_who: absent\npolice_report_filed: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Police report filed: yes",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 21,
+            "file_id": null,
+            "start_block_index": 20,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "yes",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\npolice_report_number: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Police report number: XJ3177969",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 22,
+            "file_id": null,
+            "start_block_index": 21,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "XJ3177969",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-sonnet-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 2097,
+      "output_tokens": 540,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

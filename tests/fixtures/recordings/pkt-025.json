@@ -1,0 +1,343 @@
+{
+  "packet_id": "pkt-025",
+  "request_fingerprint": "b750b6c3cce0045865c1396ec8889498581ee0c666be3e430548a88e2853d9b9",
+  "prompt_label": "intake-v2",
+  "prompt_hash": "cb6a767837cf",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "max_tokens": 2000,
+  "max_attempts": 2,
+  "recorded_on": "2026-12-17",
+  "attempts": 1,
+  "outcome": "succeeded",
+  "raw_reply": {
+    "id": "msg_011Ci7o7kvGq24i98ZDHjfmx",
+    "container": null,
+    "content": [
+      {
+        "citations": null,
+        "text": "policy_number: absent\nreporter_name: absent\nreporter_contact: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "You can call me at 555-0175.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 20,
+            "file_id": null,
+            "start_block_index": 19,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "555-0175",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nreporter_relationship: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The policyholder is my child. ",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 7,
+            "file_id": null,
+            "start_block_index": 6,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "parent",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_date: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "It happened on 07/26/2026.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 8,
+            "file_id": null,
+            "start_block_index": 7,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "07/26/2026",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_time: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "It was at about 6:08 PM.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 9,
+            "file_id": null,
+            "start_block_index": 8,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "6:08 PM",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_location: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "It happened at 455 Spruce Road, Harborview, AZ.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 10,
+            "file_id": null,
+            "start_block_index": 9,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "455 Spruce Road, Harborview, AZ",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_description: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "What happened:  Struck by a car backing out of a parking space.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 11,
+            "file_id": null,
+            "start_block_index": 10,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Struck by a car backing out of a parking space",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nvehicle_year: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Our car is a 2022 Prius.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 12,
+            "file_id": null,
+            "start_block_index": 11,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "2022",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nvehicle_make: absent\nvehicle_model: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Our car is a 2022 Prius.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 12,
+            "file_id": null,
+            "start_block_index": 11,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Prius",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\ndriver_name: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Leila Oyelaran was driving.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 13,
+            "file_id": null,
+            "start_block_index": 12,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Leila Oyelaran",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nother_party_name: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The other driver was Ivan Brennan.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 14,
+            "file_id": null,
+            "start_block_index": 13,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Ivan Brennan",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nother_party_vehicle: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The other car was a Volkswagen Tiguan.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 15,
+            "file_id": null,
+            "start_block_index": 14,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Volkswagen Tiguan",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nother_party_insurer: absent\ninjuries_reported: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Someone was hurt.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 16,
+            "file_id": null,
+            "start_block_index": 15,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "yes",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\ninjuries_who: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The passenger Omar Haddad went to urgent care.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 17,
+            "file_id": null,
+            "start_block_index": 16,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Omar Haddad",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\npolice_report_filed: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The police came and took a report.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 18,
+            "file_id": null,
+            "start_block_index": 17,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "yes",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\npolice_report_number: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The report number is TY3302818.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 19,
+            "file_id": null,
+            "start_block_index": 18,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "TY3302818",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-sonnet-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 2154,
+      "output_tokens": 532,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

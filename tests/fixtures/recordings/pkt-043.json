@@ -1,0 +1,368 @@
+{
+  "packet_id": "pkt-043",
+  "request_fingerprint": "6d4fc9bc0da142f3946568abe83bdd2df61d27378b9c0a0dce5cb5f2b9c13aec",
+  "prompt_label": "intake-v2",
+  "prompt_hash": "cb6a767837cf",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "max_tokens": 2000,
+  "max_attempts": 2,
+  "recorded_on": "2026-12-17",
+  "attempts": 1,
+  "outcome": "succeeded",
+  "raw_reply": {
+    "id": "msg_011Ci7oBkAjyieTY2VFzXoMa",
+    "container": null,
+    "content": [
+      {
+        "citations": null,
+        "text": "policy_number: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "My policy number is  DU5729847.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 7,
+            "file_id": null,
+            "start_block_index": 6,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "DU5729847",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nreporter_name: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "From: Maria Rasmussen <bq6188@example.com>",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 1,
+            "file_id": null,
+            "start_block_index": 0,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Maria Rasmussen",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nreporter_contact: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "You can call me at 555.0143.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 18,
+            "file_id": null,
+            "start_block_index": 17,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "555.0143",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nreporter_relationship: absent\nloss_date: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "It happened on 04/20/2026.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 8,
+            "file_id": null,
+            "start_block_index": 7,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "04/20/2026",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_time: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "It was at about 15:06.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 9,
+            "file_id": null,
+            "start_block_index": 8,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "15:06",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_location: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "It happened at  828 Poplar Street, Riverton, WA.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 10,
+            "file_id": null,
+            "start_block_index": 9,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "828 Poplar Street, Riverton, WA",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_description: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "What happened: Hit from the side in a parking lot.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 11,
+            "file_id": null,
+            "start_block_index": 10,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Hit from the side in a parking lot",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nvehicle_year: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Our car is a 2008 Chevrolet Equinox.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 12,
+            "file_id": null,
+            "start_block_index": 11,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "2008",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nvehicle_make: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Our car is a 2008 Chevrolet Equinox.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 12,
+            "file_id": null,
+            "start_block_index": 11,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Chevrolet",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nvehicle_model: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Our car is a 2008 Chevrolet Equinox.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 12,
+            "file_id": null,
+            "start_block_index": 11,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Equinox",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\ndriver_name: absent\nother_party_name: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The other driver was Ravi Nair.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 13,
+            "file_id": null,
+            "start_block_index": 12,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Ravi Nair",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nother_party_vehicle: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The other car was a Subaru Forester.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 14,
+            "file_id": null,
+            "start_block_index": 13,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Subaru Forester",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nother_party_insurer: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Their insurance is with Summitview Casualty.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 15,
+            "file_id": null,
+            "start_block_index": 14,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Summitview Casualty",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\ninjuries_reported: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Diego Delgado went to the clinic with a sprained wrist.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 16,
+            "file_id": null,
+            "start_block_index": 15,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "yes",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\ninjuries_who: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Diego Delgado went to the clinic with a sprained wrist.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 16,
+            "file_id": null,
+            "start_block_index": 15,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Diego Delgado",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\npolice_report_filed: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The police were not called.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 17,
+            "file_id": null,
+            "start_block_index": 16,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "no",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\npolice_report_number: absent",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-sonnet-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 2118,
+      "output_tokens": 550,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

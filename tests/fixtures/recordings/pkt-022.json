@@ -1,0 +1,308 @@
+{
+  "packet_id": "pkt-022",
+  "request_fingerprint": "3d06fa89a8d9bbd23f667b3ca0088f633741828e0f517da1233345cd2c8cd7d6",
+  "prompt_label": "intake-v2",
+  "prompt_hash": "cb6a767837cf",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "max_tokens": 2000,
+  "max_attempts": 2,
+  "recorded_on": "2026-12-17",
+  "attempts": 1,
+  "outcome": "succeeded",
+  "raw_reply": {
+    "id": "msg_011Ci7o7AAzA7sjHhvAGabEx",
+    "container": null,
+    "content": [
+      {
+        "citations": null,
+        "text": "policy_number: absent\nreporter_name: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Nikolai Novak",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 19,
+            "file_id": null,
+            "start_block_index": 18,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Nikolai Novak",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nreporter_contact: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "You can call me at 555.0122.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 16,
+            "file_id": null,
+            "start_block_index": 15,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "555.0122",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nreporter_relationship: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The policyholder is my parent.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 7,
+            "file_id": null,
+            "start_block_index": 6,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "child",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_date: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "It happened on  June 28, 2026.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 8,
+            "file_id": null,
+            "start_block_index": 7,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "June 28, 2026",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_time: absent\nloss_location: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "It happened at 775 Linden Avenue, Northgate, CA.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 9,
+            "file_id": null,
+            "start_block_index": 8,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "775 Linden Avenue, Northgate, CA",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_description: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "What happened: Hit from the side in a parking lot.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 10,
+            "file_id": null,
+            "start_block_index": 9,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Hit from the side in a parking lot",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nvehicle_year: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Our car is a 2011 Mazda Tribute.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 11,
+            "file_id": null,
+            "start_block_index": 10,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "2011",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nvehicle_make: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Our car is a 2011 Mazda Tribute.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 11,
+            "file_id": null,
+            "start_block_index": 10,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Mazda",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nvehicle_model: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Our car is a 2011 Mazda Tribute.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 11,
+            "file_id": null,
+            "start_block_index": 10,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Tribute",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\ndriver_name: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Jamal Quintero was driving.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 12,
+            "file_id": null,
+            "start_block_index": 11,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Jamal Quintero",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nother_party_name: absent\nother_party_vehicle: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The other car was a Subaru Impreza.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 13,
+            "file_id": null,
+            "start_block_index": 12,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Subaru Impreza",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nother_party_insurer: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Their insurance is with  Bluecrest Mutual.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 14,
+            "file_id": null,
+            "start_block_index": 13,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Bluecrest Mutual",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\ninjuries_reported: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "No one was hurt.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 15,
+            "file_id": null,
+            "start_block_index": 14,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "no",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\ninjuries_who: absent\npolice_report_filed: absent\npolice_report_number: absent",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-sonnet-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 2077,
+      "output_tokens": 486,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

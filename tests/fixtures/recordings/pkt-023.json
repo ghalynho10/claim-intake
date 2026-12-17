@@ -1,0 +1,328 @@
+{
+  "packet_id": "pkt-023",
+  "request_fingerprint": "e3b33aa4a147d3a7172bb87131aa265255ba3254894de9255bcfa7bc04fb508c",
+  "prompt_label": "intake-v2",
+  "prompt_hash": "cb6a767837cf",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "max_tokens": 2000,
+  "max_attempts": 2,
+  "recorded_on": "2026-12-17",
+  "attempts": 1,
+  "outcome": "succeeded",
+  "raw_reply": {
+    "id": "msg_011Ci7o7Lrv8z3oz1YMwNL5d",
+    "container": null,
+    "content": [
+      {
+        "citations": null,
+        "text": "policy_number: absent\nreporter_name: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Daniel Delgado",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 20,
+            "file_id": null,
+            "start_block_index": 19,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Daniel Delgado",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nreporter_contact: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "I can be reached at 555.0111.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 17,
+            "file_id": null,
+            "start_block_index": 16,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "555.0111",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nreporter_relationship: absent\nloss_date: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The loss occurred on May 15, 2026.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 7,
+            "file_id": null,
+            "start_block_index": 6,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "May 15, 2026",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_time: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The time of loss was about 4:16 PM.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 8,
+            "file_id": null,
+            "start_block_index": 7,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "4:16 PM",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_location: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The loss location was 314 Cypress Drive, Northgate, CA. ",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 9,
+            "file_id": null,
+            "start_block_index": 8,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "314 Cypress Drive, Northgate, CA",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_description: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Loss description: Hit from behind by a car at a stop sign.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 10,
+            "file_id": null,
+            "start_block_index": 9,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Hit from behind by a car at a stop sign",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nvehicle_year: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The insured vehicle is a 2018 Nissan Rogue.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 11,
+            "file_id": null,
+            "start_block_index": 10,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "2018",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nvehicle_make: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The insured vehicle is a 2018 Nissan Rogue.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 11,
+            "file_id": null,
+            "start_block_index": 10,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Nissan",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nvehicle_model: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The insured vehicle is a 2018 Nissan Rogue.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 11,
+            "file_id": null,
+            "start_block_index": 10,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Rogue",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\ndriver_name: absent\nother_party_name: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The other party was Astrid Yilmaz.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 12,
+            "file_id": null,
+            "start_block_index": 11,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Astrid Yilmaz",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nother_party_vehicle: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The other party's vehicle was a  Volkswagen Passat.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 13,
+            "file_id": null,
+            "start_block_index": 12,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Volkswagen Passat",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nother_party_insurer: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "The other  party is insured with Summitview Casualty.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 14,
+            "file_id": null,
+            "start_block_index": 13,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Summitview Casualty",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\ninjuries_reported: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "There were injuries.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 15,
+            "file_id": null,
+            "start_block_index": 14,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "yes",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\ninjuries_who: absent\npolice_report_filed: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "No police report was filed.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 16,
+            "file_id": null,
+            "start_block_index": 15,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "no",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\npolice_report_number: absent",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-sonnet-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 2124,
+      "output_tokens": 514,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

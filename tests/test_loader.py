@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from claim_intake.config import ExtractionSettings, request_timeout_seconds
 from claim_intake.db.models import Claim
+from claim_intake.generator.pipeline import DEV_COUNT
 from claim_intake.llm.fake import scripted_reply
 from claim_intake.loader import (
     JsonBody,
@@ -129,7 +130,7 @@ def test_only_the_named_packets_are_posted_in_order_and_once() -> None:
 def test_all_posts_every_dev_packet_to_the_given_base_url() -> None:
     send = Recorder()
     assert run(["--all", "--yes", "--base-url", "http://localhost:9000/"], SETTINGS, send) == 0
-    assert len(send.calls) == 20
+    assert len(send.calls) == DEV_COUNT
     assert {url for url, _, _ in send.calls} == {"http://localhost:9000/api/claims"}
 
 

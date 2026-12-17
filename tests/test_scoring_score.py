@@ -14,7 +14,7 @@ import pytest
 from claim_intake.db.states import EvidenceStatus, RunOutcome
 from claim_intake.fields import CHOICE_VALUES, FieldName
 from claim_intake.generator.models import Packet
-from claim_intake.generator.pipeline import build_packet
+from claim_intake.generator.pipeline import DEV_COUNT, build_packet
 from claim_intake.llm.client import JsonObject
 from claim_intake.llm.fake import Cite, ScriptedLine, make_reply, reply_content
 from claim_intake.scoring import __main__ as command
@@ -101,7 +101,7 @@ def test_three_perfect_recordings_score_and_match_their_baseline(
     assert baseline.field_counts[F.LOSS_DATE].correct == 3
 
 
-def test_the_command_scores_all_20_dev_packets_from_the_committed_folder(
+def test_the_command_scores_every_dev_packet_from_the_committed_folder(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen: list[tuple[list[str], Path, bool]] = []
@@ -115,7 +115,7 @@ def test_the_command_scores_all_20_dev_packets_from_the_committed_folder(
     monkeypatch.setattr(command, "run_score", fake_run_score)
     assert command.main([]) == 0
     assert command.main(["--update-baseline"]) == 0
-    ids = [f"pkt-{i:03d}" for i in range(1, 21)]
+    ids = [f"pkt-{i:03d}" for i in range(1, DEV_COUNT + 1)]
     assert seen == [
         (ids, Path("tests/fixtures/recordings"), False),
         (ids, Path("tests/fixtures/recordings"), True),
@@ -301,14 +301,18 @@ def test_a_new_value_not_in_citation_drop_fails_the_exact_gate(
 def test_the_committed_recordings_score_equal_to_the_committed_baseline(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """covers: spec 0008 AC-10. The 20 dev recordings still score with the baseline
-    unchanged, under default settings (never the environment), like CI."""
-    packets = dev_packets(20)
+    """covers: spec 0008 AC-10, spec 0010 AC-36. All 70 dev recordings, the 20
+    starter and the 50 hard ones, score with the baseline unchanged, under default
+    settings (never the environment), like CI. The one `value_not_in_citation`
+    drop is a hard packet's recorded reply; the exact gate pins which one."""
+    packets = dev_packets(DEV_COUNT)
     assert _score(packets, command.RECORDINGS) == 0
     out = capsys.readouterr().out
-    assert "scored 20/20, failed 0" in out
+    assert f"scored {DEV_COUNT}/{DEV_COUNT}, failed 0" in out
+    assert "starter packets (scored 20/20):" in out
+    assert "hard packets (scored 50/50):" in out
     assert "baseline: equal" in out
-    assert "value_not_in_citation" not in out
+    assert "  value_not_in_citation: 1\n" in out
     committed = read_baseline(command.RECORDINGS)
     assert committed is not None and committed.scoring_version == SCORING_VERSION
 
@@ -519,7 +523,7 @@ def test_a_dotenv_in_the_working_folder_does_not_change_the_result(
     ):
         monkeypatch.delenv(name, raising=False)
     folder = tmp_path / "tests" / "fixtures" / "recordings"
-    packets = dev_packets(20)
+    packets = dev_packets(DEV_COUNT)
     write_perfect(folder, packets, scoring_settings())
     (tmp_path / ".env").write_text("EXTRACTION_MODEL=claude-other\nEXTRACTION_EFFORT=high\n")
     monkeypatch.chdir(tmp_path)

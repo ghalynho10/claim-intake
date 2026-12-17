@@ -98,7 +98,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     record.add_argument("--packet", action="append", default=[], metavar="ID", help="e.g. pkt-001")
     record.add_argument("--all", action="store_true", help="every missing or stale packet")
-    record.add_argument("--force", action="store_true", help="record all 20 packets again")
+    record.add_argument("--force", action="store_true", help="record every dev packet again")
     record.add_argument("--yes", action="store_true", help="make the calls (paid)")
     return parser
 
