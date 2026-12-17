@@ -42,11 +42,13 @@ _REFERENCE = re.compile(r"[A-Z]{2}\d{7}")
 _REFERENCE_FIELDS = (FieldName.POLICY_NUMBER, FieldName.POLICE_REPORT_NUMBER)
 
 # Words that would leak a packet's metadata into its text (spec 0010, AC-16):
-# every mark, and every tag both as written and with spaces.
+# every mark, every tag both as written and with spaces, and the word for the
+# planted record itself.
 METADATA_WORDS: tuple[str, ...] = (
     *(mark.value for mark in ClaimMark),
     *(tag.value for tag in Tag),
     *(tag.value.replace("_", " ") for tag in Tag),
+    "planted",
 )
 
 
@@ -192,9 +194,9 @@ def _check_planted(document: Document, scenario: Scenario) -> list[str]:
 
 
 def _check_metadata(texts: dict[str, str]) -> list[str]:
-    """AC-16: no mark or tag word shows up in the document text."""
+    """AC-16: no mark, tag or planted word shows up in the document text."""
     return [
-        f"metadata: a mark or tag word appears in the text {stage}"
+        f"metadata: a mark, tag or planted word appears in the text {stage}"
         for stage, text in texts.items()
         if any(has_word_normalized(text, word) for word in METADATA_WORDS)
     ]

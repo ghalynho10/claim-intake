@@ -340,7 +340,16 @@ def test_a_mark_or_tag_word_in_the_text_is_reported(conflicting: Packet, word: s
     """covers: AC-16."""
     broken = with_lines(conflicting, lambda lines: [*lines[:-1], f"{lines[-1]} {word}"])
     problems = verify_packet(broken, _before(broken))
-    assert any(p.startswith("metadata: a mark or tag word appears") for p in problems)
+    assert any(p.startswith("metadata: a mark, tag or planted word appears") for p in problems)
+
+
+def test_a_packet_whose_text_holds_the_word_planted_is_refused(conflicting: Packet) -> None:
+    """covers: AC-16. The planted record's own word is metadata too, so the
+    verifier refuses it like a mark or a tag."""
+    assert "planted" in METADATA_WORDS
+    broken = with_lines(conflicting, lambda lines: [*lines[:-1], f"{lines[-1]} planted"])
+    problems = verify_packet(broken, _before(broken))
+    assert any(p.startswith("metadata: a mark, tag or planted word appears") for p in problems)
 
 
 # --- claim tags: wording and verifier rules (task 5) ------------------------------------
@@ -1040,8 +1049,8 @@ def test_a_misspelling_swaps_two_adjacent_different_letters_of_the_last_name(
 # --- AC-16 on every hard packet, with the spec's own word list ------------------------------
 
 # Spec 0010 AC-16: no mark, tag (with underscores or spaces) or planted record in the
-# text. The list is written out here, not taken from verify.METADATA_WORDS, and it
-# adds `planted`, which /check verify searched for and the verifier's list leaves out.
+# text. The list is written out here, not taken from verify.METADATA_WORDS, so the
+# verifier's list and the spec's are checked against each other.
 _SPEC_TAG_NAMES = (
     "missing_policy_number",
     "conflicting_dates",
