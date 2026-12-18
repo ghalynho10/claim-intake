@@ -1,7 +1,7 @@
 """The two committed file kinds: one recording per dev packet, and the baseline.
 
 Recordings are real model replies, so they cannot be rebuilt from a seed; they
-are committed beside the baseline in `tests/fixtures/recordings/`. Both are
+are committed beside the baseline in `evals/recordings/`. Both are
 frozen Pydantic models with unknown keys refused, written atomically (a temp
 file, then a rename) and byte stable, so a diff shows only what changed.
 

@@ -427,7 +427,7 @@ def test_the_record_command_passes_its_flags_every_dev_packet_and_todays_date(
     assert command.main(["record", "--packet", "pkt-003", "--packet", "pkt-007", "--yes"]) == 0
 
     assert seen["ids"] == [f"pkt-{i:03d}" for i in range(1, DEV_COUNT + 1)]
-    assert seen["folder"] == Path("tests/fixtures/recordings")
+    assert seen["folder"] == Path("evals/recordings")
     assert seen["args"] == RecordArgs(ids=("pkt-003", "pkt-007"), yes=True)
     assert seen["today"] == date(2027, 1, 2)
     client = seen["client"]

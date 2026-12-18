@@ -16,7 +16,7 @@ uv run --env-file .env python -m claim_intake.scoring record --all   # prints a 
 
 ## Conventions
 
-CI replays the committed recordings in `tests/fixtures/recordings/` (the stated exception to the `data/` rule) through `parse_reply`. No database, no key, no model call.
+CI replays the committed recordings in `evals/recordings/` (the stated exception to the `data/` rule) through `parse_reply`. No database, no key, no model call.
 
 A recording is stale when its `request_fingerprint` differs from `request_fingerprint(build_request(...))` for the current code and settings. Stale or missing recordings fail the run before any baseline comparison.
 

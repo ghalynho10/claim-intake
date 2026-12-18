@@ -46,7 +46,7 @@ Stored in `docs/specs/NNNN-title/` (`index.md`, `rationale.md`, `verify.md`). `d
 - Approved payload: `claim_intake/payload.py` (`build_payload`, `payload_hash`) is the one place the claims system payload and its hash are built; its format, and the key `str(claim_decision.id)`, are pinned by `tests/test_write_contract.py` (spec 0009), so a change there breaks every saved record's hash.
 - Claim concurrency (spec 0009): any code that changes a pending claim's field values bumps `claim.version` in the same transaction; every writer locks the `claim` row before any child row (decision, field, log); approve and reject act only at the version the reviewer saw; a decision in write state `conflict` is never retried.
 - Generated data goes to the ignored `data/` folder and is rebuilt from a seed, never committed.
-- Exception to the line above: `tests/fixtures/recordings/` is committed, because recorded model replies cannot be rebuilt from a seed (spec 0006). Re-record only after a measured estimate and the engineer's go.
+- Exception to the line above: `evals/recordings/` is committed, because recorded model replies cannot be rebuilt from a seed (spec 0006). Re-record only after a measured estimate and the engineer's go.
 - Strict typing: every function fully annotated, no implicit `Any`, mypy strict passes.
 - Docstrings: a module docstring on every module, and one on public functions and classes saying why, not what.
 - Errors: typed exceptions per layer; the api layer maps them to HTTP responses in one place, and the ui layer maps its review errors to HTML pages in one place (`ui/errors.py`); messages never echo secrets, URLs or claim values.

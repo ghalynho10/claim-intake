@@ -117,8 +117,8 @@ def test_the_command_scores_every_dev_packet_from_the_committed_folder(
     assert command.main(["--update-baseline"]) == 0
     ids = [f"pkt-{i:03d}" for i in range(1, DEV_COUNT + 1)]
     assert seen == [
-        (ids, Path("tests/fixtures/recordings"), False),
-        (ids, Path("tests/fixtures/recordings"), True),
+        (ids, Path("evals/recordings"), False),
+        (ids, Path("evals/recordings"), True),
     ]
 
 
@@ -522,7 +522,7 @@ def test_a_dotenv_in_the_working_folder_does_not_change_the_result(
         "MAX_DOCUMENT_CHARS",
     ):
         monkeypatch.delenv(name, raising=False)
-    folder = tmp_path / "tests" / "fixtures" / "recordings"
+    folder = tmp_path / "evals" / "recordings"
     packets = dev_packets(DEV_COUNT)
     write_perfect(folder, packets, scoring_settings())
     (tmp_path / ".env").write_text("EXTRACTION_MODEL=claude-other\nEXTRACTION_EFFORT=high\n")
