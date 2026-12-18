@@ -32,7 +32,7 @@ from claim_intake.scoring.report import diff_text, problems_text, report_text
 from claim_intake.scoring.score import check_recordings, compare, make_baseline, score_packet
 
 # Relative to the working folder, like the generator's `data/dev`: run from the repo root.
-RECORDINGS = Path("tests/fixtures/recordings")
+RECORDINGS = Path("evals/recordings")
 
 
 def run_score(
