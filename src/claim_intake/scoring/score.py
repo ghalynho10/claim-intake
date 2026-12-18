@@ -14,7 +14,7 @@ from typing import Literal
 from claim_intake.config import ExtractionSettings
 from claim_intake.db.states import RunOutcome
 from claim_intake.fields import FieldName
-from claim_intake.generator.models import Packet, document_text
+from claim_intake.generator.models import Packet, Tag, document_text
 from claim_intake.llm.anthropic_client import build_request, request_fingerprint
 from claim_intake.llm.parse import ParsedReply, attempt_outcome, parse_reply
 from claim_intake.llm.prompt import PROMPT_HASH
@@ -33,7 +33,8 @@ from claim_intake.units import split_units
 # Raise on any change to the matching rules or the counts, and rewrite
 # `baseline.json` in the same commit. 2: a field carrying a
 # `value_not_in_citation` drop is never `absent_all_citations_dropped`.
-SCORING_VERSION = 2
+# 3: an unsettled key is labelled `withheld` or `asserted` (spec 0010).
+SCORING_VERSION = 3
 
 # Reasons a citation is dropped after its value passed: when every citation of
 # a field drops for one of these, the model found a value but cited it wrongly.
@@ -42,9 +43,16 @@ CITATION_REASONS = frozenset({"wrong_type", "wrong_document", "bad_range", "text
 # so the field is never counted as `absent_all_citations_dropped`, even when
 # another of its citations failed a check.
 NOT_IN_CITATION = "value_not_in_citation"
+# Drops that say the model wrote no value for the field: a `withheld` field with
+# only these really was left empty, so it is not `withheld_after_drop`.
+NO_VALUE_REASONS = frozenset({"empty_value", "absent_value"})
 
 LABEL_COUNTS: tuple[Label, ...] = tuple(Label)
-INTEGRITY_COUNTS = ("found_with_valid_citation", "absent_all_citations_dropped")
+INTEGRITY_COUNTS = (
+    "found_with_valid_citation",
+    "absent_all_citations_dropped",
+    "withheld_after_drop",
+)
 
 
 @dataclass(frozen=True)
@@ -74,10 +82,7 @@ def current_fingerprint(packet: Packet, settings: ExtractionSettings) -> str:
 
 
 def score_packet(packet: Packet, recording: Recording) -> PacketResult:
-    """Replay one recording through the parser and label every field.
-
-    Raises `UnknownKeyStatusError` for a key status the rules do not score.
-    """
+    """Replay one recording through the parser and label every field."""
     if recording.outcome is not RunOutcome.SUCCEEDED or recording.raw_reply is None:
         return PacketResult(packet.packet_id, recording.outcome, {}, None)
     raw = recording.raw_reply
@@ -129,6 +134,9 @@ def tally(results: Sequence[PacketResult]) -> Counts:
                 integrity[name]["found_with_valid_citation"] += 1
             elif NOT_IN_CITATION not in reasons and reasons & CITATION_REASONS:
                 integrity[name]["absent_all_citations_dropped"] += 1
+            if result.labels.get(name) is Label.WITHHELD and reasons - NO_VALUE_REASONS:
+                # The model wrote a value, and the parser threw it away.
+                integrity[name]["withheld_after_drop"] += 1
 
     field_counts = {
         name: FieldCounts(
@@ -136,8 +144,11 @@ def tally(results: Sequence[PacketResult]) -> Counts:
             wrong_value=labels[name][Label.WRONG_VALUE],
             missed=labels[name][Label.MISSED],
             false_find=labels[name][Label.FALSE_FIND],
+            withheld=labels[name][Label.WITHHELD],
+            asserted=labels[name][Label.ASSERTED],
             found_with_valid_citation=integrity[name]["found_with_valid_citation"],
             absent_all_citations_dropped=integrity[name]["absent_all_citations_dropped"],
+            withheld_after_drop=integrity[name]["withheld_after_drop"],
             drops=dict(sorted(drops[name].items())),
         )
         for name in FieldName
@@ -147,6 +158,85 @@ def tally(results: Sequence[PacketResult]) -> Counts:
         unattributed_drops=dict(sorted(unattributed.items())),
         failed_packets={outcome: failed[outcome] for outcome in FAILED_OUTCOMES},
     )
+
+
+# --- groups and tags (spec 0010, Report) -------------------------------------------
+
+# The labels a field's score counts as an error.
+ERROR_LABELS = frozenset({Label.WRONG_VALUE, Label.MISSED, Label.FALSE_FIND})
+
+
+def split_groups(
+    results: Sequence[PacketResult], packets: Sequence[Packet]
+) -> tuple[list[PacketResult], list[PacketResult]]:
+    """The starter packets' results (no tag), then the hard packets' (any tag)."""
+    tagged = {p.packet_id for p in packets if p.tags}
+    starter = [r for r in results if r.packet_id not in tagged]
+    hard = [r for r in results if r.packet_id in tagged]
+    return starter, hard
+
+
+@dataclass(frozen=True)
+class TagRow:
+    """One tag's figures: its packets, the labels of the fields it counts, and the
+    errors on every other field of those packets (`other field errors`)."""
+
+    tag: Tag
+    scored: int
+    failed: int
+    labels: dict[Label, int]
+    other_field_errors: int
+
+
+def tag_rows(results: Sequence[PacketResult], packets: Sequence[Packet]) -> list[TagRow]:
+    """One row per tag the packets carry, in `Tag` order. A label counts in the
+    row only on a field the tag counts; an error on any other field of the same
+    packet adds to `other_field_errors`, a count, not a cause."""
+    tags = {p.packet_id: p.tags for p in packets}
+    rows: list[TagRow] = []
+    for tag in Tag:
+        tagged = [
+            (result, packet_tag)
+            for result in results
+            for packet_tag in tags.get(result.packet_id, ())
+            if packet_tag.tag is tag
+        ]
+        if not tagged:
+            continue
+        labels: Counter[Label] = Counter()
+        other = 0
+        for result, packet_tag in tagged:
+            for name, label in result.labels.items():
+                if name in packet_tag.fields:
+                    labels[label] += 1
+                elif label in ERROR_LABELS:
+                    other += 1
+        scored = sum(1 for result, _ in tagged if result.scored)
+        rows.append(
+            TagRow(
+                tag=tag,
+                scored=scored,
+                failed=len(tagged) - scored,
+                labels={label: labels[label] for label in Label},
+                other_field_errors=other,
+            )
+        )
+    return rows
+
+
+def withheld_drop_reasons(results: Sequence[PacketResult]) -> dict[str, int]:
+    """For `withheld` fields whose value the parser dropped: how many fields had
+    each drop reason. A field with two reasons counts under both."""
+    reasons: Counter[str] = Counter()
+    for result in results:
+        if result.parsed is None:
+            continue
+        for name, label in result.labels.items():
+            if label is not Label.WITHHELD:
+                continue
+            field_reasons = {d.reason for d in result.parsed.drops if d.field is name}
+            reasons.update(field_reasons - NO_VALUE_REASONS)
+    return dict(sorted(reasons.items()))
 
 
 def make_baseline(results: Sequence[PacketResult]) -> Baseline:

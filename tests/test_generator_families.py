@@ -14,7 +14,7 @@ from claim_intake.db.states import EvidenceStatus
 from claim_intake.fields import FieldName
 from claim_intake.generator.families import web_form
 from claim_intake.generator.families.base import Stated, stated_line, vehicle_line
-from claim_intake.generator.models import Family, Packet, family_for
+from claim_intake.generator.models import Family, Packet, Tag, family_for
 from claim_intake.generator.pipeline import DEV_SEED, generate_dataset
 from claim_intake.generator.values import RELATIONSHIPS_BY_FAMILY, sample_scenario
 
@@ -83,14 +83,21 @@ def test_role_words_appear_only_on_the_relationship_line(packets: list[Packet]) 
 def test_web_form_heading_appears_only_over_a_section_with_lines(
     packets: list[Packet],
 ) -> None:
-    # Template families: "A section with no lines has no heading"
+    # Template families: "A section with no lines has no heading". A field that is
+    # not absent has a line (spec 0010: a garbled value is `unreadable`, an
+    # ambiguous driver `ambiguous`). An `indirect_injury` packet leaves the whole
+    # `Injuries` section out, because its heading and labels hold the banned words.
     forms = [p for p in packets if p.family is Family.WEB_FORM]
     for packet in forms:
         lines = packet.documents[0].lines
+        indirect = any(t.tag is Tag.INDIRECT_INJURY for t in packet.tags)
         for heading, entries in web_form.SECTIONS:
             has_lines = any(
-                _entry(packet, entry.field)[0] is EvidenceStatus.FOUND for entry in entries
+                _entry(packet, entry.field)[0] is not EvidenceStatus.ABSENT for entry in entries
             )
+            if indirect and heading == "Injuries":
+                assert heading not in lines, packet.packet_id
+                continue
             assert (heading in lines) == has_lines, (packet.packet_id, heading)
             if has_lines:
                 after = lines[lines.index(heading) + 1]

@@ -4,6 +4,10 @@ Pure. A field is compared on its meaning, not its spelling, only where the
 generator writes one meaning in several surfaces (dates, times, phones and the
 choice words); names and text must match after case and spacing are ignored.
 Any change here is a new `SCORING_VERSION` in `score.py`.
+
+A key the document leaves unsettled (`conflicting`, `ambiguous`, `unreadable`)
+has no one right value, so it is scored on whether the parser ended with any
+value at all (spec 0010): `withheld` when it did not, `asserted` when it did.
 """
 
 from enum import StrEnum
@@ -22,15 +26,18 @@ class Label(StrEnum):
     WRONG_VALUE = "wrong_value"
     MISSED = "missed"
     FALSE_FIND = "false_find"
+    # Unsettled keys (spec 0010): never part of the accuracy rate.
+    WITHHELD = "withheld"
+    ASSERTED = "asserted"
 
 
-class UnknownKeyStatusError(Exception):
-    """The answer key holds a status the rules do not score yet (features 9 and 11)."""
-
-    def __init__(self, field: FieldName, status: str) -> None:
-        super().__init__(f"{field.value}: key status {status} is not scored")
-        self.field = field
-        self.status = status
+# The key statuses with no one right value: the document holds two candidates,
+# or one that cannot be read.
+UNSETTLED_STATUSES = frozenset(
+    {EvidenceStatus.CONFLICTING, EvidenceStatus.AMBIGUOUS, EvidenceStatus.UNREADABLE}
+)
+# Labels the per field accuracy rate counts, in its numerator or denominator.
+RATED_LABELS = frozenset({Label.CORRECT, Label.WRONG_VALUE, Label.MISSED, Label.FALSE_FIND})
 
 
 def _surface_value(field: FieldName, got: str) -> str | None:
@@ -63,10 +70,10 @@ def field_label(field: FieldName, expected: ExpectedField, parsed: ParsedField) 
     if expected.field is not field or parsed.name is not field:
         raise ValueError(f"{field.value}: key or parsed field is for another field")
     got = parsed.value
+    if expected.status in UNSETTLED_STATUSES:
+        return Label.WITHHELD if got is None else Label.ASSERTED
     if expected.status is EvidenceStatus.ABSENT:
         return Label.CORRECT if got is None else Label.FALSE_FIND
-    if expected.status is not EvidenceStatus.FOUND:
-        raise UnknownKeyStatusError(field, expected.status.value)
     if expected.value is None:
         raise ValueError(f"{field.value}: a found key with no value")
     if got is None:

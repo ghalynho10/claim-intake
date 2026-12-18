@@ -22,6 +22,10 @@ A recording is stale when its `request_fingerprint` differs from `request_finger
 
 The gate is exact: any change in a label or count fails, up or down. Change `SCORING_VERSION` whenever a matching rule or a counting rule changes, then update the baseline.
 
+A key the document leaves unsettled (`conflicting`, `ambiguous`, `unreadable`, spec 0010) is labelled `withheld` (no value at the end) or `asserted` (a value), and both stay out of the accuracy rate's numerator and denominator. The report splits starter and hard packets by `Packet.tags` (empty means starter) and adds one row per tag.
+
+A count added to `FieldCounts` takes a default of 0, so an older baseline still loads and compares.
+
 `value_not_in_citation` stays out of `CITATION_REASONS`: its citations passed, so a field with that drop is never counted as `absent_all_citations_dropped`.
 
 Settings come from environment variables only, never `.env` (`load_or_exit(..., read_env_file=False)`), so CI and a laptop score the same request. `record` is the only command that needs the key.

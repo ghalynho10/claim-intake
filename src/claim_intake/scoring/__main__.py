@@ -27,7 +27,6 @@ from claim_intake.scoring.files import (
     read_recordings,
     write_baseline,
 )
-from claim_intake.scoring.match import UnknownKeyStatusError
 from claim_intake.scoring.record import RecordArgs, run_record
 from claim_intake.scoring.report import diff_text, problems_text, report_text
 from claim_intake.scoring.score import check_recordings, compare, make_baseline, score_packet
@@ -46,8 +45,8 @@ def run_score(
     """Score the recordings in `folder` for these packets; the exit code.
 
     0 when the result equals `baseline.json` (or the baseline was written),
-    1 when a recording cannot be scored, the key has a status the rules do
-    not score, the baseline is missing or invalid, or anything differs.
+    1 when a recording cannot be scored, the baseline is missing or invalid,
+    or anything differs.
     """
     recordings = read_recordings(folder)
     problems = check_recordings(packets, recordings, settings)
@@ -61,14 +60,9 @@ def run_score(
     for packet in packets:
         recording = recordings[packet.packet_id]
         assert isinstance(recording, Recording)  # check_recordings passed
-        try:
-            results.append(score_packet(packet, recording))
-        except UnknownKeyStatusError as error:
-            field, status = error.field.value, error.status
-            print(f"{packet.packet_id} {field}: key status {status} is not scored")
-            return 1
+        results.append(score_packet(packet, recording))
     current = make_baseline(results)
-    print(report_text(current, PROMPT_LABEL))
+    print(report_text(current, results, packets, PROMPT_LABEL))
     print()
 
     if update_baseline:
@@ -104,7 +98,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     record.add_argument("--packet", action="append", default=[], metavar="ID", help="e.g. pkt-001")
     record.add_argument("--all", action="store_true", help="every missing or stale packet")
-    record.add_argument("--force", action="store_true", help="record all 20 packets again")
+    record.add_argument("--force", action="store_true", help="record every dev packet again")
     record.add_argument("--yes", action="store_true", help="make the calls (paid)")
     return parser
 

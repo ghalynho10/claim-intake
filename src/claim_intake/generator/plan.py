@@ -35,17 +35,25 @@ def rotated_out(field: FieldName, index: int) -> bool:
     return (index + OPTIONAL.index(field)) % ROTATION == 0
 
 
-def plan_claims(scenario: Scenario, index: int) -> tuple[FieldName, ...]:
+def plan_claims(
+    scenario: Scenario,
+    index: int,
+    forced: tuple[FieldName, ...] = (),
+    omitted: tuple[FieldName, ...] = (),
+) -> tuple[FieldName, ...]:
     """The fields packet `index` asserts, in `FieldName` order.
 
     A field with no true value is never asserted, and a child is asserted only
-    when its parent is asserted with `yes`.
+    when its parent is asserted with `yes`. A hard case (spec 0010) can force
+    fields past the rotation, each with its parent, and omit others; the
+    rotation still decides every field it neither forces nor omits.
     """
+    kept = set(forced) | {PARENTS[f] for f in forced if f in PARENTS}
     planned: list[FieldName] = []
     for field in FieldName:
-        if scenario.value(field) is None:
+        if scenario.value(field) is None or field in omitted:
             continue
-        if field not in ALWAYS and rotated_out(field, index):
+        if field not in ALWAYS and field not in kept and rotated_out(field, index):
             continue
         parent = PARENTS.get(field)
         if parent is not None and (parent not in planned or scenario.value(parent) != "yes"):

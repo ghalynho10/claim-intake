@@ -28,7 +28,7 @@ uv run ruff check . && uv run ruff format .
 uv run mypy src/claim_intake
 uv run pre-commit run --all-files
 uv run lint-imports                        # import contract: only claim_intake.claims_system imports its table models
-uv run python -m claim_intake.generator    # write the 20 synthetic dev packets to data/dev/ (--force replaces them)
+uv run python -m claim_intake.generator    # write the 70 synthetic dev packets to data/dev/ (--force replaces them)
 uv run --env-file .env python -m claim_intake.loader --packet pkt-001  # show the intake cost estimate without posting
 uv run python -m claim_intake.scoring                     # score the dev packets against the committed baseline (offline, exits 1 on any change)
 uv run --env-file .env python -m claim_intake.scoring record --all  # paid: prints a worst case estimate; only --yes makes the calls

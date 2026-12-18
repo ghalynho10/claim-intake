@@ -11,6 +11,7 @@ from claim_intake.config import ExtractionSettings
 from claim_intake.db.states import RunOutcome
 from claim_intake.fields import CHOICE_VALUES
 from claim_intake.generator.models import Packet
+from claim_intake.generator.pipeline import DEV_COUNT
 from claim_intake.llm.anthropic_client import AnthropicModelClient
 from claim_intake.llm.client import ModelCallError, ModelReply
 from claim_intake.llm.fake import FakeModelClient, make_reply, scripted_reply
@@ -386,7 +387,7 @@ def test_record_force_with_packet_exits_1_through_the_command(
     assert "does not go with --packet" in capsys.readouterr().out
 
 
-def test_the_record_command_passes_its_flags_all_20_packets_and_todays_date(
+def test_the_record_command_passes_its_flags_every_dev_packet_and_todays_date(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """covers: AC-8. `recorded_on` is the local date at run time, read once;
@@ -425,7 +426,7 @@ def test_the_record_command_passes_its_flags_all_20_packets_and_todays_date(
 
     assert command.main(["record", "--packet", "pkt-003", "--packet", "pkt-007", "--yes"]) == 0
 
-    assert seen["ids"] == [f"pkt-{i:03d}" for i in range(1, 21)]
+    assert seen["ids"] == [f"pkt-{i:03d}" for i in range(1, DEV_COUNT + 1)]
     assert seen["folder"] == Path("tests/fixtures/recordings")
     assert seen["args"] == RecordArgs(ids=("pkt-003", "pkt-007"), yes=True)
     assert seen["today"] == date(2027, 1, 2)

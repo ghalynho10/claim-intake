@@ -54,9 +54,9 @@ The model never decides whether a value is proven. It reads the document as a li
 
 ## How quality is measured
 
-CI's `score` job runs `python -m claim_intake.scoring`. It replays the committed recordings for the 20 development packets and reports, per field, correct values, wrong values, misses, false finds, and how many found values carry a valid citation, all as raw counts. It compares every per packet label and count with a committed baseline and fails on any difference, up or down, so a change in results always has a visible cause in the diff. It also fails if any recording is stale.
+CI's `score` job runs `python -m claim_intake.scoring`. It replays the committed recordings for the 70 development packets (20 starter packets, and 50 that each carry one planned hard case, such as two loss dates or a line that gives the model orders) and reports, per field, for the starter and hard packets apart, correct values, wrong values, misses, false finds, and how many found values carry a valid citation, all as raw counts. It compares every per packet label and count with a committed baseline and fails on any difference, up or down, so a change in results always has a visible cause in the diff. It also fails if any recording is stale. It adds one row per hard case, and it counts apart the answers where the right key is conflicting, ambiguous or unreadable, outside the accuracy rate.
 
-No accuracy figure is published here, on purpose. Twenty packets from three template families are a development signal, not a result. Reported numbers will come from a larger test set, split by template family and frozen by hash before anything is measured. That work is planned.
+No accuracy figure is published here, on purpose. Seventy packets from three template families, five per hard case, are a development signal, not a result. Reported numbers will come from a larger test set, split by template family and frozen by hash before anything is measured. That work is planned.
 
 ## Run it locally
 
@@ -123,7 +123,7 @@ The hooks also block commits on `main` and reject any `Co-Authored-By` trailer.
 **Data and scoring:**
 
 ```sh
-uv run python -m claim_intake.generator             # write the 20 dev packets to data/dev/ (--force replaces them)
+uv run python -m claim_intake.generator             # write the 70 dev packets to data/dev/ (--force replaces them)
 uv run python -m claim_intake.scoring               # offline score against the baseline, exits 1 on any change
 uv run --env-file .env python -m claim_intake.scoring record --all   # paid with --yes; without it, prints the worst case only
 ```
@@ -168,7 +168,7 @@ docker compose up --build
 
 ## Limitations and what's next
 
-- Synthetic data only: 20 development packets from three email and form templates, one document per claim.
+- Synthetic data only: 70 development packets from three email and form templates, one document per claim. Each hard packet carries one planned hard case, never several.
 - No sign in. The approver is a typed name, not an identity; real sign in is planned for a later phase, along with cloud deployment, a queue and worker, and tracing.
 - The review screen is deliberately plain, and rejecting a claim is not built yet.
 

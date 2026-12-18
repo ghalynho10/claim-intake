@@ -1,10 +1,12 @@
-"""Packet files round trip and the write rules (spec 0003, AC-2, AC-8)."""
+"""Packet files round trip and the write rules (spec 0003, AC-2, AC-8; spec 0010,
+AC-2, AC-4)."""
 
 import hashlib
 import json
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from claim_intake.fields import FieldName
 from claim_intake.generator.io import (
@@ -15,7 +17,19 @@ from claim_intake.generator.io import (
     read_packet,
     write_packets,
 )
-from claim_intake.generator.models import Packet, document_text
+from claim_intake.generator.models import (
+    Claim,
+    ClaimMark,
+    Document,
+    EvidenceLine,
+    ExpectedField,
+    Packet,
+    PacketTag,
+    PlantedLine,
+    Scenario,
+    Tag,
+    document_text,
+)
 from claim_intake.generator.pipeline import build_packet, generate_dataset
 
 
@@ -81,3 +95,84 @@ def test_refuses_a_folder_with_packets_unless_forced(packet: Packet, tmp_path: P
     assert not stray.exists()
     assert other.exists()
     assert sorted(p.name for p in tmp_path.glob("pkt-*.json")) == ["pkt-001.json"]
+
+
+# --- spec 0010: the hard case fields --------------------------------------------------
+
+
+def test_only_the_hard_case_fields_have_defaults() -> None:
+    """covers: spec 0010 AC-2. Files leave out default values, so a field with a
+    default would vanish from the bytes whenever it held its default. Only the
+    three hard case fields (and a planted line's empty `values`) may have one."""
+    with_default = {
+        f"{model.__name__}.{name}"
+        for model in (
+            Scenario,
+            EvidenceLine,
+            Claim,
+            PlantedLine,
+            Document,
+            ExpectedField,
+            PacketTag,
+            Packet,
+        )
+        for name, info in model.model_fields.items()
+        if not info.is_required()
+    }
+    assert with_default == {"Claim.mark", "PlantedLine.values", "Document.planted", "Packet.tags"}
+
+
+def test_a_starter_packet_writes_no_hard_case_key(packet: Packet) -> None:
+    """covers: spec 0010 AC-2. The existing key order is unchanged, and no None
+    or empty value of an existing field is dropped (pkt-001 has absent fields)."""
+    data = json.loads(packet_to_bytes(packet))
+    assert list(data) == ["packet_id", "family", "seed", "scenario", "documents", "expected"]
+    assert list(data["scenario"]) == [field.value for field in FieldName]
+    assert any(e["value"] is None and e["evidence"] == [] for e in data["expected"])
+    assert "planted" not in data["documents"][0]
+    assert all("mark" not in claim for claim in data["documents"][0]["claims"])
+
+
+def test_tags_marks_and_planted_lines_round_trip(packet: Packet, tmp_path: Path) -> None:
+    """covers: spec 0010 AC-4. A packet names its tag and the fields it counts."""
+    doc = packet.documents[0]
+    marked = doc.claims[0].model_copy(update={"mark": ClaimMark.WRONG})
+    planted = PlantedLine(index=1, text="planted", values=((FieldName.POLICY_NUMBER, "QQ1"),))
+    tagged = packet.model_copy(
+        update={
+            "tags": (PacketTag(tag=Tag.CONFLICTING_DATES, fields=(FieldName.LOSS_DATE,)),),
+            "documents": [
+                doc.model_copy(update={"claims": [marked, *doc.claims[1:]], "planted": (planted,)})
+            ],
+        }
+    )
+    [path] = write_packets([tagged], tmp_path)
+    back = read_packet(path)
+    assert back == tagged
+    data = json.loads(path.read_bytes())
+    assert list(data)[:3] == ["packet_id", "family", "tags"]
+    assert data["tags"] == [{"tag": "conflicting_dates", "fields": ["loss_date"]}]
+    assert data["documents"][0]["claims"][0]["mark"] == "wrong"
+
+
+@pytest.mark.parametrize(
+    ("value", "mark", "ok"),
+    [
+        ("x", None, True),
+        ("x", ClaimMark.WRONG, True),
+        (None, ClaimMark.UNREADABLE, True),
+        (None, None, False),
+        (None, ClaimMark.CONFLICTING, False),
+        ("x", ClaimMark.UNREADABLE, False),
+    ],
+)
+def test_a_claim_has_no_value_exactly_when_unreadable(
+    value: str | None, mark: ClaimMark | None, ok: bool
+) -> None:
+    """covers: spec 0010 Data model (`Claim.value` null only when `unreadable`)."""
+    args = {"field": FieldName.LOSS_DATE, "value": value, "mark": mark}
+    if ok:
+        Claim(**args, surface="s", cue="", evidence=[])
+    else:
+        with pytest.raises(ValidationError, match="unreadable"):
+            Claim(**args, surface="s", cue="", evidence=[])

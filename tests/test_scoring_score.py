@@ -14,7 +14,7 @@ import pytest
 from claim_intake.db.states import EvidenceStatus, RunOutcome
 from claim_intake.fields import CHOICE_VALUES, FieldName
 from claim_intake.generator.models import Packet
-from claim_intake.generator.pipeline import build_packet
+from claim_intake.generator.pipeline import DEV_COUNT, build_packet
 from claim_intake.llm.client import JsonObject
 from claim_intake.llm.fake import Cite, ScriptedLine, make_reply, reply_content
 from claim_intake.scoring import __main__ as command
@@ -94,13 +94,14 @@ def test_three_perfect_recordings_score_and_match_their_baseline(
     assert "scored 3/3, failed 0" in out
     assert "baseline: equal" in out
     row = next(line for line in out.splitlines() if line.startswith("loss_date "))
-    assert row.split()[1:6] == ["3", "0", "0", "0", "3/3"]
+    # correct, wrong_value, missed, false_find, withheld, asserted, accuracy
+    assert row.split()[1:8] == ["3", "0", "0", "0", "0", "0", "3/3"]
     baseline = read_baseline(tmp_path)
     assert baseline is not None
     assert baseline.field_counts[F.LOSS_DATE].correct == 3
 
 
-def test_the_command_scores_all_20_dev_packets_from_the_committed_folder(
+def test_the_command_scores_every_dev_packet_from_the_committed_folder(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen: list[tuple[list[str], Path, bool]] = []
@@ -114,7 +115,7 @@ def test_the_command_scores_all_20_dev_packets_from_the_committed_folder(
     monkeypatch.setattr(command, "run_score", fake_run_score)
     assert command.main([]) == 0
     assert command.main(["--update-baseline"]) == 0
-    ids = [f"pkt-{i:03d}" for i in range(1, 21)]
+    ids = [f"pkt-{i:03d}" for i in range(1, DEV_COUNT + 1)]
     assert seen == [
         (ids, Path("tests/fixtures/recordings"), False),
         (ids, Path("tests/fixtures/recordings"), True),
@@ -143,7 +144,7 @@ def test_a_refused_or_failed_recording_is_a_failed_packet_apart_from_misses(
     assert _score(packets, tmp_path, update=True) == 0
     out = capsys.readouterr().out
     assert "scored 1/3, failed 2: pkt-002 refused, pkt-003 truncated" in out
-    assert "misses (packet, field, label):\n  none" in out
+    assert "misses (packet, field, label, [tag]):\n  none" in out
     baseline = read_baseline(tmp_path)
     assert baseline is not None
     assert baseline.packet_results["pkt-002"].fields == {}
@@ -300,22 +301,52 @@ def test_a_new_value_not_in_citation_drop_fails_the_exact_gate(
 def test_the_committed_recordings_score_equal_to_the_committed_baseline(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """covers: spec 0008 AC-10. The 20 dev recordings still score with the baseline
-    unchanged, under default settings (never the environment), like CI."""
-    packets = dev_packets(20)
+    """covers: spec 0008 AC-10, spec 0010 AC-36. All 70 dev recordings, the 20
+    starter and the 50 hard ones, score with the baseline unchanged, under default
+    settings (never the environment), like CI. The one `value_not_in_citation`
+    drop is a hard packet's recorded reply; the exact gate pins which one."""
+    packets = dev_packets(DEV_COUNT)
     assert _score(packets, command.RECORDINGS) == 0
     out = capsys.readouterr().out
-    assert "scored 20/20, failed 0" in out
+    assert f"scored {DEV_COUNT}/{DEV_COUNT}, failed 0" in out
+    assert "starter packets (scored 20/20):" in out
+    assert "hard packets (scored 50/50):" in out
     assert "baseline: equal" in out
-    assert "value_not_in_citation" not in out
+    assert "  value_not_in_citation: 1\n" in out
     committed = read_baseline(command.RECORDINGS)
     assert committed is not None and committed.scoring_version == SCORING_VERSION
 
 
-def test_the_scoring_version_marks_the_spec_0008_counting_rule() -> None:
-    """covers: spec 0008 AC-10. The tally's `absent_all_citations_dropped` rule
-    changed, so reports under the old and new rule never compare as equal."""
-    assert SCORING_VERSION == 2
+def test_the_scoring_version_marks_the_spec_0010_unsettled_labels() -> None:
+    """covers: spec 0010 AC-31. Version 2 was spec 0008's counting rule; version 3
+    adds `withheld` and `asserted`, so reports across the change never compare equal."""
+    assert SCORING_VERSION == 3
+
+
+def test_a_version_2_baseline_still_loads_and_differs_only_in_its_version(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """covers: spec 0010 AC-31, AC-32. A baseline written before the three new
+    counts existed loads with them at 0, so the diff is the version line alone."""
+    packets = dev_packets(2)
+    write_perfect(tmp_path, packets, scoring_settings())
+    _score(packets, tmp_path, update=True)
+    path = tmp_path / "baseline.json"
+    data = json.loads(path.read_text())
+    data["scoring_version"] = 2
+    for counts in data["field_counts"].values():
+        for key in ("withheld", "asserted", "withheld_after_drop"):
+            del counts[key]
+    path.write_text(json.dumps(data))
+    capsys.readouterr()
+
+    assert _score(packets, tmp_path) == 1
+    out = capsys.readouterr().out
+    assert out[out.index("baseline: differs") :].splitlines()[:3] == [
+        "baseline: differs",
+        f"  scoring_version: 2 -> {SCORING_VERSION}",
+        "if the change is intended, run: uv run python -m claim_intake.scoring --update-baseline",
+    ]
 
 
 def test_the_report_shows_drops_by_reason_and_unattributed(
@@ -329,8 +360,9 @@ def test_the_report_shows_drops_by_reason_and_unattributed(
     assert "drops by reason:\n  not_allowed_value: 1\n  text_mismatch: 1\n  uncited_value: 3" in out
     assert "unattributed drops:\n  ambiguous_block: 1" in out
     assert "  pkt-001  vehicle_make  missed" in out
+    assert out.splitlines()[3] == "starter packets (scored 1/1):"
     for column in ("found_with_valid_citation", "absent_all_citations_dropped", "drops"):
-        assert column in out.splitlines()[3]
+        assert column in out.splitlines()[4]
 
 
 # --- AC-4: no values in any output ----------------------------------------------------
@@ -491,7 +523,7 @@ def test_a_dotenv_in_the_working_folder_does_not_change_the_result(
     ):
         monkeypatch.delenv(name, raising=False)
     folder = tmp_path / "tests" / "fixtures" / "recordings"
-    packets = dev_packets(20)
+    packets = dev_packets(DEV_COUNT)
     write_perfect(folder, packets, scoring_settings())
     (tmp_path / ".env").write_text("EXTRACTION_MODEL=claude-other\nEXTRACTION_EFFORT=high\n")
     monkeypatch.chdir(tmp_path)
@@ -690,18 +722,93 @@ def test_a_missing_baseline_fails_after_the_report(
     assert "--update-baseline" in out
 
 
-def test_an_unknown_key_status_exits_1_naming_packet_field_and_status(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    [packet] = dev_packets(1)
-    write_perfect(tmp_path, [packet], scoring_settings())
+# --- spec 0010: unsettled keys ------------------------------------------------------------
+
+
+def _unsettled(packet: Packet, field: FieldName, status: EvidenceStatus) -> Packet:
+    """The packet with one found key turned unsettled, as a hard packet's key holds it."""
     expected = [
-        e.model_copy(update={"status": EvidenceStatus.AMBIGUOUS}) if e.field is F.LOSS_TIME else e
+        e.model_copy(update={"status": status, "value": None, "evidence": []})
+        if e.field is field
+        else e
         for e in packet.expected
     ]
-    odd = packet.model_copy(update={"expected": expected})
-    assert _score([odd], tmp_path) == 1
-    assert "pkt-001 loss_time: key status ambiguous is not scored" in capsys.readouterr().out
+    return packet.model_copy(update={"expected": expected})
+
+
+def test_unsettled_keys_score_withheld_or_asserted_through_the_command(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """covers: spec 0010 AC-23, AC-24, AC-25. The command scores the three statuses
+    instead of stopping, and writes the labels to the baseline."""
+    settings = scoring_settings()
+    p1, p2, p3 = dev_packets(3)
+    conflicting = _unsettled(p1, F.LOSS_DATE, EvidenceStatus.CONFLICTING)
+    ambiguous = _unsettled(p2, F.LOSS_DATE, EvidenceStatus.AMBIGUOUS)
+    unreadable = _unsettled(p3, F.LOSS_DATE, EvidenceStatus.UNREADABLE)
+    write_perfect(tmp_path, [p1, p2], settings)  # each states the date it was given
+    write_recording(
+        tmp_path, recording(p3, settings, lines=with_value(packet_lines(p3), "loss_date", None))
+    )
+
+    assert _score([conflicting, ambiguous, unreadable], tmp_path, update=True) == 0
+    baseline = read_baseline(tmp_path)
+    assert baseline is not None
+    labels = [baseline.packet_results[p].fields[F.LOSS_DATE] for p in ("pkt-001", "pkt-002")]
+    assert labels == [Label.ASSERTED, Label.ASSERTED]
+    assert baseline.packet_results["pkt-003"].fields[F.LOSS_DATE] is Label.WITHHELD
+    counts = baseline.field_counts[F.LOSS_DATE]
+    assert (counts.withheld, counts.asserted) == (1, 2)
+    assert (counts.correct, counts.missed, counts.wrong_value, counts.false_find) == (0, 0, 0, 0)
+
+
+def test_unsettled_labels_are_outside_the_accuracy_rate(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """covers: spec 0010 AC-26. Two correct and one asserted is 2/2, not 2/3."""
+    settings = scoring_settings()
+    p1, p2, p3 = dev_packets(3)
+    write_perfect(tmp_path, [p1, p2, p3], settings)
+    packets = [p1, p2, _unsettled(p3, F.LOSS_DATE, EvidenceStatus.CONFLICTING)]
+
+    assert _score(packets, tmp_path, update=True) == 0
+    out = capsys.readouterr().out
+    row = next(line for line in out.splitlines() if line.startswith("loss_date "))
+    # correct, wrong_value, missed, false_find, withheld, asserted, accuracy
+    assert row.split()[1:8] == ["2", "0", "0", "0", "0", "1", "2/2"]
+
+
+def test_a_value_the_parser_dropped_counts_as_withheld_after_drop() -> None:
+    """covers: spec 0010 AC-27. A value the model wrote and the parser threw away
+    is `withheld_after_drop`; a field the model left `absent` is not."""
+    settings = scoring_settings()
+    p1, p2 = dev_packets(2)
+    dropped = _unsettled(p1, F.LOSS_LOCATION, EvidenceStatus.AMBIGUOUS)
+    left_absent = _unsettled(p2, F.LOSS_LOCATION, EvidenceStatus.AMBIGUOUS)
+    results = [
+        score_packet(dropped, recording(p1, settings, lines=_demoted(p1, "loss_location"))),
+        score_packet(
+            left_absent,
+            recording(p2, settings, lines=with_value(packet_lines(p2), "loss_location", None)),
+        ),
+    ]
+    counts = tally(results).field_counts[F.LOSS_LOCATION]
+    assert (counts.withheld, counts.withheld_after_drop) == (2, 1)
+    assert counts.drops["value_not_in_citation"] == 1
+
+
+def test_a_new_withheld_after_drop_fails_the_exact_gate() -> None:
+    """covers: spec 0010 AC-27, AC-31. The new count is gated like every other."""
+    settings = scoring_settings()
+    [p1] = dev_packets(1)
+    key = _unsettled(p1, F.LOSS_LOCATION, EvidenceStatus.AMBIGUOUS)
+    absent = with_value(packet_lines(p1), "loss_location", None)
+    before = make_baseline([score_packet(key, recording(p1, settings, lines=absent))])
+    now = make_baseline(
+        [score_packet(key, recording(p1, settings, lines=_demoted(p1, "loss_location")))]
+    )
+    names = {c.name: (c.before, c.after) for c in compare(now, before).counts}
+    assert names["loss_location.withheld_after_drop"] == (0, 1)
 
 
 # --- AC-7: updating the baseline ------------------------------------------------------------
@@ -743,20 +850,6 @@ def test_update_after_an_intended_change_makes_the_gate_pass_again(
     baseline = read_baseline(tmp_path)
     assert baseline is not None
     assert baseline.packet_results["pkt-001"].fields[F.LOSS_DATE] is Label.MISSED
-
-
-def test_update_with_an_unknown_key_status_writes_no_baseline(tmp_path: Path) -> None:
-    """covers: AC-7. The run stops before anything is written."""
-    [packet] = dev_packets(1)
-    write_perfect(tmp_path, [packet], scoring_settings())
-    expected = [
-        e.model_copy(update={"status": EvidenceStatus.CONFLICTING}) if e.field is F.LOSS_DATE else e
-        for e in packet.expected
-    ]
-    odd = packet.model_copy(update={"expected": expected})
-
-    assert _score([odd], tmp_path, update=True) == 1
-    assert not (tmp_path / "baseline.json").exists()
 
 
 def test_a_packet_with_more_than_one_document_is_refused() -> None:

@@ -27,7 +27,7 @@ from claim_intake.generator.formatters import (
     phrase,
     word_pattern,
 )
-from claim_intake.generator.models import Family, Scenario
+from claim_intake.generator.models import ClaimMark, Family, Scenario
 
 # Any token with an @ in it: an address keeps its exact spelling (AC-9).
 _ADDRESS = re.compile(r"\S*@\S*")
@@ -35,32 +35,41 @@ _ADDRESS = re.compile(r"\S*@\S*")
 
 @dataclass(frozen=True)
 class Assertion:
-    """One claim as a line carries it: canonical value, written surface and cue."""
+    """One claim as a line carries it: canonical value, written surface and cue.
+
+    A planted claim (spec 0010) carries its mark; `value` is None only for an
+    `unreadable` one.
+    """
 
     field: FieldName
-    value: str
+    value: str | None
     surface: str
     cue: str
+    mark: ClaimMark | None = None
 
 
 @dataclass(frozen=True)
 class Line:
     """One rendered line. `fixed` marks machine text (headers, headings) that
-    noise never edits."""
+    noise never edits. `planted` marks a hard case line that is not a claim
+    (spec 0010), and `planted_values` the field values it plants, as written."""
 
     text: str
     assertions: tuple[Assertion, ...] = ()
     fixed: bool = False
+    planted: bool = False
+    planted_values: tuple[tuple[FieldName, str], ...] = ()
 
     def protected_spans(self) -> tuple[tuple[int, int], ...]:
         """Character ranges noise must leave alone, merged and sorted."""
         if self.fixed:
             return ((0, len(self.text)),) if self.text else ()
         spans: list[tuple[int, int]] = []
-        for assertion in self.assertions:
-            for needle in (assertion.surface, assertion.cue):
-                if needle:
-                    spans.extend(m.span() for m in re.finditer(re.escape(needle), self.text))
+        needles = [n for a in self.assertions for n in (a.surface, a.cue)]
+        needles += [surface for _, surface in self.planted_values]
+        for needle in needles:
+            if needle:
+                spans.extend(m.span() for m in re.finditer(re.escape(needle), self.text))
         for word in PROTECTED_WORDS:
             spans.extend(m.span() for m in word_pattern(word, ignore_case=True).finditer(self.text))
         spans.extend(m.span() for m in _ADDRESS.finditer(self.text))

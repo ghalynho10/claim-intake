@@ -5,7 +5,7 @@ import re
 import pytest
 
 from claim_intake.fields import CHOICE_VALUES, FieldName
-from claim_intake.generator.formatters import PHRASES
+from claim_intake.generator.formatters import PHRASES, all_phrases
 from claim_intake.generator.pipeline import DEV_COUNT
 from claim_intake.llm.prompt import (
     INSTRUCTION,
@@ -70,7 +70,8 @@ def test_prompt_reuses_no_generator_phrase() -> None:
     """The dev set repeats these sentences (spec 0003 line 287); as prompt examples
     they would make dev results look better than they are."""
     prompt = SYSTEM_PROMPT.lower()
-    phrases = _phrases(PHRASES)
+    # all_phrases adds spec 0010's indirect injury symptoms to the direct phrases.
+    phrases = _phrases(PHRASES) + [p for field in PHRASES for p in all_phrases(field)]
     assert phrases
     for phrase in phrases:
         assert phrase.lower() not in prompt, phrase
