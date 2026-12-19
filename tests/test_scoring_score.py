@@ -197,7 +197,8 @@ def test_citation_integrity_lands_in_the_right_columns() -> None:
 
     assert at(F.VEHICLE_MAKE).drops == {"uncited_value": 1}
     assert (at(F.VEHICLE_MAKE).missed, at(F.VEHICLE_MAKE).absent_all_citations_dropped) == (1, 0)
-    assert at(F.DRIVER_NAME).drops == {"text_mismatch": 1}
+    # Spec 0011, AC-11: every citation failed, so one field drop says so too.
+    assert at(F.DRIVER_NAME).drops == {"all_citations_dropped": 1, "text_mismatch": 1}
     assert (at(F.DRIVER_NAME).missed, at(F.DRIVER_NAME).absent_all_citations_dropped) == (1, 1)
     assert at(F.INJURIES_REPORTED).drops == {"not_allowed_value": 1}
     assert at(F.INJURIES_REPORTED).absent_all_citations_dropped == 0
@@ -357,7 +358,10 @@ def test_the_report_shows_drops_by_reason_and_unattributed(
     write_recording(tmp_path, recording(packet, settings, raw=_integrity_reply(packet)))
     _score([packet], tmp_path, update=True)
     out = capsys.readouterr().out
-    assert "drops by reason:\n  not_allowed_value: 1\n  text_mismatch: 1\n  uncited_value: 3" in out
+    assert (
+        "drops by reason:\n  all_citations_dropped: 1\n  not_allowed_value: 1\n"
+        "  text_mismatch: 1\n  uncited_value: 3"
+    ) in out
     assert "unattributed drops:\n  ambiguous_block: 1" in out
     assert "  pkt-001  vehicle_make  missed" in out
     assert out.splitlines()[3] == "starter packets (scored 1/1):"

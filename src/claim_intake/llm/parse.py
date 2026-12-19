@@ -3,9 +3,13 @@
 Pure functions over the reply's plain JSON: the real client, the fake and a
 stored `raw_reply` all go through `parse_reply`. Nothing the model writes is
 trusted: only known field names count, and a value is `found` only with a
-citation that survives the checks. Anything else is `absent`.
+citation that survives the checks. The model may instead name a state
+(`conflicting`, `ambiguous`, `unreadable`), kept only with citations that pass
+(spec 0011). Anything else is `absent`, with the reason when the model gave an
+answer the checks dropped.
 """
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TypeGuard
@@ -16,6 +20,21 @@ from claim_intake.llm.client import JsonObject
 
 _FIELD_NAMES = {f.value: f for f in FieldName}
 _ABSENT = "absent"
+# The three states a model may name for a field, by their word (spec 0011).
+STATE_WORDS: dict[str, EvidenceStatus] = {
+    status.value: status
+    for status in (EvidenceStatus.CONFLICTING, EvidenceStatus.AMBIGUOUS, EvidenceStatus.UNREADABLE)
+}
+# Words a field line may hold that are never a value. None of them may be a
+# choice word, or a choice answer could read as a state (AC-7 pins it).
+RESERVED_WORDS: tuple[str, ...] = (_ABSENT, *STATE_WORDS)
+# A unit that reads like an answer line (`injuries_reported: yes`), the shape a
+# planted line in a claim body would take to pose as the model's own answer.
+# Every field name holds an underscore, so prose such as `location:` never
+# matches, and the word boundary keeps `xpolicy_number:` out (AC-13, AC-14).
+ANSWER_SHAPE = re.compile(
+    r"\b(?:" + "|".join(re.escape(name.value) for name in FieldName) + r")[ \t]*:"
+)
 _CITATION_TYPE = "content_block_location"
 # The request carries one document, so the API numbers it 0. The mapping test
 # pins this to the claim's one document.
@@ -210,36 +229,11 @@ def _choice_value(name: FieldName, value: str) -> str | None:
     return word if word in allowed else None
 
 
-def _field(
-    name: FieldName, lines: list[_Line], units: Sequence[str], drops: list[Drop]
-) -> ParsedField:
-    """One field by the value rules, then the citation checks; absent unless both pass.
-
-    Citations on a line that cannot give a value are dropped with a reason
-    naming the case: `repeated_field`, `empty_value` or `absent_value`. A
-    missing line has no citations, so it drops nothing. A usable value with no
-    citation attached drops as `uncited_value`. A text field whose value is not
-    in the text its valid citations quote drops once as `value_not_in_citation`.
-    """
-    # A missing or repeated line is never guessed between: the field is absent.
-    if len(lines) != 1:
-        drops.extend(Drop(name, "repeated_field") for line in lines for _ in line.citations)
-        return ParsedField(name)
-    line = lines[0]
-    if not line.value or line.value.lower() == _ABSENT:
-        reason = "empty_value" if not line.value else "absent_value"
-        drops.extend(Drop(name, reason) for _ in line.citations)
-        return ParsedField(name)
-    value = _choice_value(name, line.value)
-    if value is None:
-        drops.append(Drop(name, "not_allowed_value"))
-        return ParsedField(name)
-    if not line.citations:
-        # A usable value with nothing to cite it (none given, or an
-        # `ambiguous_block` took them): absent, and counted (spec 0006).
-        drops.append(Drop(name, "uncited_value"))
-        return ParsedField(name, unproven=UnprovenReason.UNCITED_VALUE)
-
+def _valid_spans(
+    name: FieldName, line: _Line, units: Sequence[str], drops: list[Drop]
+) -> tuple[Span, ...]:
+    """The line's citations that pass `check_citation`, each range once, in
+    order; every one that fails is dropped with its reason."""
     spans: set[Span] = set()
     for cite in line.citations:
         checked = check_citation(cite, units)
@@ -247,16 +241,96 @@ def _field(
             drops.append(Drop(name, checked))
         else:
             spans.add(checked)
-    if not spans:
+    return tuple(sorted(spans, key=lambda s: (s.start, s.end)))
+
+
+def _covered_units(spans: Sequence[Span]) -> set[int]:
+    """Every unit position the spans cover; a span over two units gives two."""
+    return {p for span in spans for p in range(span.start, span.end)}
+
+
+def mimics_answer(spans: Sequence[Span], units: Sequence[str]) -> bool:
+    """Whether any unit the spans cover holds an answer shaped `field_name:`."""
+    return any(ANSWER_SHAPE.search(units[p]) for p in _covered_units(spans))
+
+
+def _is_plain_absent(value: str) -> bool:
+    return not value or value.lower() == _ABSENT
+
+
+def _unproven(
+    name: FieldName, reason: UnprovenReason, drops: list[Drop] | None = None
+) -> ParsedField:
+    """An absent field that records why the model's answer was dropped, and
+    the drop itself when the reason is the field's own (not a citation's)."""
+    if drops is not None:
+        drops.append(Drop(name, reason.value))
+    return ParsedField(name, unproven=reason)
+
+
+def _state(
+    name: FieldName, state: EvidenceStatus, line: _Line, units: Sequence[str], drops: list[Drop]
+) -> ParsedField:
+    """A state answer, kept only with a citation that passes. `conflicting`
+    needs its valid citations to cover two or more units. The state word is
+    never looked for in the cited text."""
+    spans = _valid_spans(name, line, units, drops)
+    if not spans or (state is EvidenceStatus.CONFLICTING and len(_covered_units(spans)) < 2):
+        return _unproven(name, UnprovenReason.STATE_WITHOUT_CITATION, drops)
+    return ParsedField(name, citations=spans, state=state)
+
+
+def _field(
+    name: FieldName, lines: list[_Line], units: Sequence[str], drops: list[Drop]
+) -> ParsedField:
+    """One field, decided in spec 0011's order: repeated or plain absent, then
+    a state word, then a value through the value and citation checks.
+
+    Citations on a line that cannot give a value are dropped with a reason
+    naming the case: `repeated_field`, `empty_value` or `absent_value`. A
+    missing line has no citations, so it drops nothing. A value the checks
+    throw away is stored absent with the reason (`UnprovenReason`); each such
+    reason but `repeated_field` is also one field level drop.
+    """
+    # A repeated line is never guessed between: the field is absent, and
+    # unproven unless every line left it empty or said `absent`.
+    if len(lines) > 1:
+        drops.extend(Drop(name, "repeated_field") for line in lines for _ in line.citations)
+        if all(_is_plain_absent(line.value) for line in lines):
+            return ParsedField(name)
+        return _unproven(name, UnprovenReason.REPEATED_FIELD)
+    if not lines:
         return ParsedField(name)
-    ordered = tuple(sorted(spans, key=lambda s: (s.start, s.end)))
+    line = lines[0]
+    if _is_plain_absent(line.value):
+        reason = "empty_value" if not line.value else "absent_value"
+        drops.extend(Drop(name, reason) for _ in line.citations)
+        return ParsedField(name)
+
+    # The whole value is a state word: `conflicting.` or `conflicting dates`
+    # is a value and takes the value checks.
+    state = STATE_WORDS.get(line.value.strip().casefold())
+    if state is not None:
+        return _state(name, state, line, units, drops)
+
+    value = _choice_value(name, line.value)
+    if value is None:
+        return _unproven(name, UnprovenReason.NOT_ALLOWED_VALUE, drops)
+    if not line.citations:
+        # A usable value with nothing to cite it (none given, or an
+        # `ambiguous_block` took them): absent, and counted (spec 0006).
+        return _unproven(name, UnprovenReason.UNCITED_VALUE, drops)
+    spans = _valid_spans(name, line, units, drops)
+    if not spans:
+        return _unproven(name, UnprovenReason.ALL_CITATIONS_DROPPED, drops)
+    if mimics_answer(spans, units):
+        return _unproven(name, UnprovenReason.CITED_LINE_MIMICS_ANSWER, drops)
     # A choice field is one word the document rarely says as written ("self",
     # "yes"), so it skips the containment check and is flagged for a hand
     # check on the review screen instead (CLOSE_LOOK_FIELDS).
-    if name not in CHOICE_VALUES and not value_in_citation(value, ordered, units):
-        drops.append(Drop(name, "value_not_in_citation"))
-        return ParsedField(name)
-    return ParsedField(name, value, ordered)
+    if name not in CHOICE_VALUES and not value_in_citation(value, spans, units):
+        return _unproven(name, UnprovenReason.VALUE_NOT_IN_CITATION, drops)
+    return ParsedField(name, value, spans)
 
 
 def attempt_outcome(stop_reason: str | None, parsed: ParsedReply) -> RunOutcome:
