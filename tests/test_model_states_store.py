@@ -5,6 +5,7 @@ Real Postgres, the real claim read and the real review page.
 """
 
 import importlib.util
+import json
 import re
 import uuid
 from dataclasses import replace
@@ -17,12 +18,21 @@ from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session
 
 from claim_intake.db.claims import FieldResult, create_claim, read_claim, save_fields
-from claim_intake.db.models import Document, ExtractedField
-from claim_intake.db.states import DocumentKind, EvidenceStatus, UnprovenReason
+from claim_intake.db.models import Citation, ClaimDecision, Document, ExtractedField
+from claim_intake.db.review import approve_claim
+from claim_intake.db.states import (
+    DocumentKind,
+    EvidenceStatus,
+    ReviewStatus,
+    UnprovenReason,
+    ValueOrigin,
+)
 from claim_intake.fields import FieldName
-from claim_intake.llm.fake import scripted_reply
+from claim_intake.graph.extract import FINISHED_KEYS
+from claim_intake.llm.client import ModelCallError
+from claim_intake.llm.fake import scripted_reply, state_line
 from claim_intake.ui.pages import EVIDENCE_TEXT, UNPROVEN_TEXT
-from conftest import ChainFactory, IntakeFactory, Violates
+from conftest import ChainFactory, IntakeFactory, LogCollector, Violates
 from intake_helpers import dev_packet, packet_body, packet_lines
 from page_parser import Page
 
@@ -208,3 +218,214 @@ def test_every_reason_shows_the_one_not_proven_sentence(
     assert page.text_by_id[f"f_{MAKE.value}-evidence"] == UNPROVEN_TEXT
     assert page.text_by_id["f_policy_number-evidence"] == EVIDENCE_TEXT[EvidenceStatus.ABSENT]
     assert UNPROVEN_TEXT not in EVIDENCE_TEXT.values()
+
+
+# --- AC-15: a state row and its citations --------------------------------------------
+
+STATES = [EvidenceStatus.CONFLICTING, EvidenceStatus.AMBIGUOUS, EvidenceStatus.UNREADABLE]
+
+
+def _rows(session: Session, claim_id: uuid.UUID) -> dict[FieldName, ExtractedField]:
+    session.expire_all()
+    return {
+        FieldName(row.field_name): row
+        for row in session.execute(
+            select(ExtractedField).where(ExtractedField.claim_id == claim_id)
+        ).scalars()
+    }
+
+
+@pytest.mark.parametrize("state", STATES)
+def test_save_fields_stores_a_state_with_one_citation_row_per_span(
+    db_session: Session, state: EvidenceStatus
+) -> None:
+    # covers: spec 0011 AC-15
+    claim_id = _save(db_session, {MAKE: FieldResult(MAKE, None, [(1, 2), (0, 1)], state=state)})
+    row = _rows(db_session, claim_id)[MAKE]
+    assert row.evidence_status is state
+    assert (row.proposed_value, row.value, row.unproven_reason) == (None, None, None)
+    assert row.value_origin is ValueOrigin.MODEL_PROPOSED
+    assert row.review_status is ReviewStatus.PENDING
+    cites = db_session.execute(
+        select(Citation.start_position, Citation.end_position)
+        .where(Citation.field_id == row.id)
+        .order_by(Citation.start_position)
+    ).all()
+    assert [tuple(c) for c in cites] == [(0, 1), (1, 2)]
+
+    view = {f.name: f for f in read_claim(db_session, claim_id).fields}[MAKE]
+    assert view.evidence_status is state
+    assert [(c.start_position, c.end_position) for c in view.citations] == [(0, 1), (1, 2)]
+
+
+def test_no_database_rule_ties_citations_to_found_rows(engine: Engine) -> None:
+    """AC-15: "absent has no citation" lives in code (spec 0004), never in the
+    database, so a state row's citations need no constraint change."""
+    with engine.connect() as conn:
+        checks = set(
+            conn.execute(
+                text(
+                    "SELECT con.conname FROM pg_constraint con "
+                    "JOIN pg_class c ON c.oid = con.conrelid "
+                    "WHERE c.relname IN ('citation', 'extracted_field') AND con.contype = 'c'"
+                )
+            ).scalars()
+        )
+        # Every CHECK on the two tables, by name: none reads the citation rows.
+        assert checks == {
+            "ck_extracted_field_evidence_status",
+            "ck_extracted_field_value_origin",
+            "ck_extracted_field_review_status",
+            "ck_extracted_field_found_has_value",
+            REASON_CHECK,
+            ONLY_ABSENT_CHECK,
+            "ck_citation_start_min",
+            "ck_citation_range",
+        }
+        triggers = conn.execute(
+            text(
+                "SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid "
+                "WHERE c.relname IN ('citation', 'extracted_field') AND NOT t.tgisinternal"
+            )
+        ).scalar_one()
+    assert triggers == 0
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        FieldResult(MAKE, None, [], state=EvidenceStatus.AMBIGUOUS),
+        FieldResult(MAKE, "Kia", [(0, 1)], state=EvidenceStatus.AMBIGUOUS),
+        FieldResult(
+            MAKE,
+            None,
+            [(0, 1)],
+            state=EvidenceStatus.AMBIGUOUS,
+            unproven=UnprovenReason.UNCITED_VALUE,
+        ),
+        FieldResult(MAKE, None, [(0, 1)], state=EvidenceStatus.FOUND),
+    ],
+)
+def test_save_fields_refuses_a_state_that_breaks_the_invariants(
+    db_session: Session, result: FieldResult
+) -> None:
+    with pytest.raises(ValueError):
+        _save(db_session, {MAKE: result})
+
+
+def test_a_cited_conflicting_answer_reaches_the_claim_read_with_its_lines(
+    intake: IntakeFactory,
+) -> None:
+    # covers: spec 0011 AC-1, AC-15 (end to end, fake reply)
+    packet = dev_packet(0)
+    lines = packet_lines(packet)
+    date = next(line for line in lines if line.name == FieldName.LOSS_DATE.value)
+    other = next(line for line in lines if line.name == FieldName.REPORTER_NAME.value)
+    cites = [*date.cites, *other.cites]
+    assert len({c.start for c in cites}) >= 2
+    lines = [
+        state_line(line.name, EvidenceStatus.CONFLICTING, cites)
+        if line.name == FieldName.LOSS_DATE.value
+        else line
+        for line in lines
+    ]
+    body = intake(scripted_reply(lines)).client.post("/api/claims", json=packet_body(packet)).json()
+    field = next(f for f in body["fields"] if f["name"] == FieldName.LOSS_DATE.value)
+    assert field["evidence_status"] == "conflicting"
+    assert field["value"] is None and field["unproven_reason"] is None
+    assert sorted(c["start_position"] for c in field["citations"]) == sorted(
+        {c.start for c in cites}
+    )
+
+
+# --- AC-18: approving a state row is approving an absent row -------------------------
+
+
+@pytest.mark.parametrize("state", STATES)
+def test_approving_a_state_row_matches_approving_an_absent_row(
+    db_session: Session, state: EvidenceStatus
+) -> None:
+    # covers: spec 0011 AC-18 (payload, hash, review status, value origin)
+    shared = {FieldName.POLICY_NUMBER: FieldResult(FieldName.POLICY_NUMBER, "P-1", [(1, 2)])}
+    with_state = _save(db_session, {**shared, MAKE: FieldResult(MAKE, None, [(0, 1)], state=state)})
+    with_absent = _save(db_session, shared)
+
+    decided = {}
+    for claim_id in (with_state, with_absent):
+        approval = approve_claim(db_session, claim_id, "Dana", {}, seen_version=1)
+        decision = db_session.get_one(ClaimDecision, approval.decision_id)
+        row = _rows(db_session, claim_id)[MAKE]
+        decided[claim_id] = (
+            decision.payload,
+            decision.payload_hash,
+            row.review_status,
+            row.value_origin,
+            row.value,
+        )
+    assert decided[with_state] == decided[with_absent]
+    assert decided[with_state][2] is ReviewStatus.APPROVED
+    assert decided[with_state][3] is ValueOrigin.MODEL_PROPOSED
+
+
+# --- AC-25: the finished event's counts and the new drop reasons ----------------------
+
+
+def test_the_finished_event_counts_every_ending_and_sums_to_19(
+    intake: IntakeFactory, extract_log: LogCollector
+) -> None:
+    # covers: spec 0011 AC-25 (an accepted attempt), and the new drop reasons
+    packet = dev_packet(0)
+    lines = packet_lines(packet)
+    by_name = {line.name: line for line in lines}
+    two = [*by_name["loss_date"].cites, *by_name["reporter_name"].cites]
+    changed = {
+        "loss_date": state_line("loss_date", EvidenceStatus.CONFLICTING, two),
+        "loss_time": state_line("loss_time", EvidenceStatus.AMBIGUOUS, by_name["loss_time"].cites),
+        "vehicle_make": state_line(
+            "vehicle_make", EvidenceStatus.UNREADABLE, by_name["vehicle_make"].cites
+        ),
+        "vehicle_model": state_line(
+            "vehicle_model", EvidenceStatus.CONFLICTING, by_name["vehicle_model"].cites[:1]
+        ),
+        "driver_name": replace(by_name["driver_name"], cites=()),
+    }
+    lines = [changed.get(line.name, line) for line in lines]
+    body = intake(scripted_reply(lines)).client.post("/api/claims", json=packet_body(packet)).json()
+
+    [finished] = extract_log.events("extraction.finished")
+    data = finished.event_data
+    assert list(data) == ["status", *FINISHED_KEYS]
+    # pkt-001 finds 15 and leaves 4 out; 3 named states, 2 dropped answers.
+    assert data == {
+        "status": "pending_review",
+        "found": 10,
+        "absent_plain": 4,
+        "unreadable": 1,
+        "conflicting": 1,
+        "ambiguous": 1,
+        "unproven": 2,
+    }
+    assert sum(data[key] for key in FINISHED_KEYS) == 19
+    dropped = [r.event_data for r in extract_log.events("citation.dropped")]
+    assert {"field": "vehicle_model", "reason": "state_without_citation"} in dropped
+    assert {"field": "driver_name", "reason": "uncited_value"} in dropped
+    # Counts and names only: no claim text or value reaches the log.
+    values = {line.value for line in packet_lines(packet) if line.value}
+    logged = json.dumps([finished.event_data, *dropped])
+    assert not any(value in logged for value in values if len(value) >= 4)
+    assert body["status"] == "pending_review"
+
+
+def test_the_failed_event_carries_the_same_keys_at_zero(
+    intake: IntakeFactory, extract_log: LogCollector
+) -> None:
+    # covers: spec 0011 AC-25 (the failed claim event)
+    packet = dev_packet(0)
+    body = (
+        intake(ModelCallError("APIConnectionError"))
+        .client.post("/api/claims", json=packet_body(packet))
+        .json()
+    )
+    assert body["status"] == "failed"
+    [finished] = extract_log.events("extraction.finished")
+    assert finished.event_data == {"status": "failed", **dict.fromkeys(FINISHED_KEYS, 0)}

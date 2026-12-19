@@ -32,7 +32,13 @@ from claim_intake.llm.fake import FakeModelClient
 from claim_intake.ui.forms import VERSION_KEY, VERSION_TARGET, VERSION_TEXT
 from claim_intake.ui.pages import REJECTED_TITLE
 from conftest import build_settings
-from review_helpers import FOUND, delete_claim, make_pending_claim
+from review_helpers import (
+    FOUND,
+    UNPROVEN_FIELD,
+    delete_claim,
+    make_pending_claim,
+    make_states_claim,
+)
 
 pytestmark = pytest.mark.e2e
 
@@ -92,12 +98,13 @@ SeedClaim = Callable[..., uuid.UUID]
 @pytest.fixture
 def seed_claim(engine: Engine) -> Iterator[SeedClaim]:
     """`seed_claim()` commits a claim waiting for review; `approved=True`
-    approves it with no save, so it waits for Retry. All deleted after."""
+    approves it with no save, so it waits for Retry; `states=True` seeds the
+    spec 0011 claim (three state rows and a not proven row). All deleted after."""
     made: list[uuid.UUID] = []
 
-    def make(*, approved: bool = False) -> uuid.UUID:
+    def make(*, approved: bool = False, states: bool = False) -> uuid.UUID:
         with Session(engine) as session:
-            claim_id = make_pending_claim(session)
+            claim_id = make_states_claim(session) if states else make_pending_claim(session)
             if approved:
                 values = {name: FOUND[name][0] if name in FOUND else "" for name in FieldName}
                 approve_claim(session, claim_id, "Dana Reviewer", values, seen_version=1)
@@ -631,3 +638,54 @@ def test_no_sideways_page_scroll(
         "() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]"
     )
     assert scroll <= client
+
+
+# --- Evidence states and not proven rows (spec 0011, AC-22 to AC-24) -----------------
+
+BADGE_COLOURS = """(id) => {
+  const style = getComputedStyle(document.getElementById(id));
+  return [style.color, style.backgroundColor];
+}"""
+
+
+def test_a_state_row_lights_its_lines_and_takes_a_typed_value_by_keyboard(
+    page: Page, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: spec 0011 AC-22 (its cited lines), AC-23 (typed value saved), keyboard only
+    _open(page, live_url, seed_claim(states=True))
+    # Back from the next box: the row's line chips come first, then its box.
+    page.focus("#f_loss_time")
+    for _ in range(5):
+        page.keyboard.press("Shift+Tab")
+        if page.evaluate(ACTIVE_ID) == "f_loss_date":
+            break
+    assert page.evaluate(ACTIVE_ID) == "f_loss_date"
+
+    assert _lit(page) == {"lines": ["line-2", "line-3"], "rows": ["row-f_loss_date"]}
+    expect(page.locator("#pane-note")).to_have_text("Loss date cites lines 2 and 3")
+    expect(page.locator("#f_loss_date-evidence")).to_have_text(
+        "The document gives conflicting values"
+    )
+
+    page.keyboard.type("2026-01-02")
+    expect(page.locator("#f_loss_date-changed")).to_be_visible()
+    page.fill("#reviewer_name", "Dana Reviewer")
+    page.focus("button.action[value=approve]")
+    page.keyboard.press("Enter")
+
+    expect(page.get_by_text("Approved by Dana Reviewer")).to_be_visible()
+    expect(page.get_by_text("Corrected by you")).to_have_count(1)
+
+
+def test_the_not_proven_badge_has_its_own_colours_and_words(
+    page: Page, live_url: str, seed_claim: SeedClaim
+) -> None:
+    # covers: spec 0011 AC-20, AC-24 (b-unproven drawn from its own tokens)
+    _open(page, live_url, seed_claim(states=True))
+    badge = f"f_{UNPROVEN_FIELD.value}-evidence"
+    expect(page.locator(f"#{badge}")).to_have_text(
+        "Not proven: the model's answer could not be verified in the document"
+    )
+    assert page.evaluate(BADGE_COLOURS, badge) == ["rgb(11, 94, 107)", "rgb(224, 242, 244)"]
+    absent = page.evaluate(BADGE_COLOURS, "f_vehicle_year-evidence")
+    assert absent != page.evaluate(BADGE_COLOURS, badge)

@@ -133,6 +133,13 @@ def evidence_text(field: FieldView) -> str:
     return EVIDENCE_TEXT[field.evidence_status]
 
 
+def evidence_class(field: FieldView) -> str:
+    """The evidence badge's colour class, paired with `evidence_text`."""
+    if field.unproven_reason is not None:
+        return "b-unproven"
+    return f"b-{field.evidence_status.value}"
+
+
 # The queue's "Need attention" words for every status but `pending_review`,
 # whose words are a field count.
 QUEUE_ATTENTION_TEXT: dict[ClaimStatus, str] = {
@@ -576,7 +583,7 @@ def _field_row(
         options=_options(field.name, value, field.evidence_status is EvidenceStatus.FOUND),
         evidence_id=evidence_id,
         evidence_text=evidence_text(field),
-        evidence_class=f"b-{field.evidence_status.value}",
+        evidence_class=evidence_class(field),
         close_look=close_look,
         has_close_look=bool(close_look),
         check_id=check_id,

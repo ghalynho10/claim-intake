@@ -77,6 +77,7 @@ BADGES = [
     "unreadable",
     "conflicting",
     "ambiguous",
+    "unproven",
     "waiting",
     "extracting",
     "unsaved",
