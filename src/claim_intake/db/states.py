@@ -37,6 +37,20 @@ class EvidenceStatus(StrEnum):
     AMBIGUOUS = "ambiguous"
 
 
+class UnprovenReason(StrEnum):
+    """Why the parser stored a field `absent` after the model tried to answer it
+    (spec 0011). Set only on an `absent` row; a plain absent row (no line, an
+    empty value or the word `absent`) carries none."""
+
+    UNCITED_VALUE = "uncited_value"
+    VALUE_NOT_IN_CITATION = "value_not_in_citation"
+    NOT_ALLOWED_VALUE = "not_allowed_value"
+    ALL_CITATIONS_DROPPED = "all_citations_dropped"
+    REPEATED_FIELD = "repeated_field"
+    STATE_WITHOUT_CITATION = "state_without_citation"
+    CITED_LINE_MIMICS_ANSWER = "cited_line_mimics_answer"
+
+
 class ValueOrigin(StrEnum):
     """Who supplied a field's current value."""
 

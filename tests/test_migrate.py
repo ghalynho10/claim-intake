@@ -191,6 +191,9 @@ CONSTRAINT_NAMES = {
         "ck_extracted_field_value_origin",
         "ck_extracted_field_review_status",
         "ck_extracted_field_found_has_value",
+        # Spec 0011, AC-17: migration 0004.
+        "ck_extracted_field_unproven_reason",
+        "ck_extracted_field_unproven_only_absent",
     },
     "citation": {
         "fk_citation_field_id_extracted_field",
@@ -287,6 +290,8 @@ def test_citation_index_covers_document_and_start(engine: Engine) -> None:
 # --- Spec 0009: the `conflict` write state, migration 0003 ---------------------
 
 WRITE_STATUS_CHECK = "ck_claim_decision_write_status"
+# The newest revision; the 0003 tests downgrade through it.
+HEAD = "0004"
 
 
 def _migration_0003() -> ModuleType:
@@ -372,8 +377,8 @@ def test_the_0003_downgrade_refuses_while_a_conflict_row_exists(
 
         with pytest.raises(RuntimeError, match="write_status 'conflict'"):
             command.downgrade(config, "0002")
-        # Transactional DDL: nothing moved.
-        assert _revision(owner_url) == "0003"
+        # Transactional DDL: nothing moved, 0004's downgrade included.
+        assert _revision(owner_url) == HEAD
         with psycopg.connect(owner_url) as conn:
             assert "conflict" in _check_values(conn)
 
@@ -388,7 +393,7 @@ def test_the_0003_downgrade_refuses_while_a_conflict_row_exists(
             assert caught.value.diag.constraint_name == WRITE_STATUS_CHECK
 
         command.upgrade(config, "head")
-        assert _revision(owner_url) == "0003"
+        assert _revision(owner_url) == HEAD
         with psycopg.connect(owner_url, autocommit=True) as conn:
             assert _check_values(conn) == [status.value for status in WriteStatus]
             conn.execute(_CONFLICT_ROW, ("conflict",))

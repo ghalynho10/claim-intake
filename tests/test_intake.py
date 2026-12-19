@@ -83,6 +83,7 @@ def test_pkt_001_gives_a_pending_claim_with_cited_fields(
                 "name": name.value,
                 "evidence_status": "absent",
                 "value": None,
+                "unproven_reason": None,
                 "citations": [],
             }
             continue

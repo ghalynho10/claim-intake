@@ -43,7 +43,8 @@ class GraphDeps:
 
 def to_results(parsed: ParsedReply) -> list[FieldResult]:
     return [
-        FieldResult(f.name, f.value, [(s.start, s.end) for s in f.citations]) for f in parsed.fields
+        FieldResult(f.name, f.value, [(s.start, s.end) for s in f.citations], unproven=f.unproven)
+        for f in parsed.fields
     ]
 
 

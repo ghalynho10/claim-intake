@@ -36,6 +36,7 @@ from claim_intake.db.states import (
     LogAction,
     ReviewStatus,
     RunOutcome,
+    UnprovenReason,
     ValueOrigin,
     WriteStatus,
 )
@@ -118,6 +119,12 @@ class ExtractedField(Base):
             "OR (proposed_value IS NOT NULL AND btrim(proposed_value) <> '')",
             name="found_has_value",
         ),
+        # Spec 0011: a reason says why a value was dropped, so it belongs to
+        # an absent row only.
+        CheckConstraint(
+            "unproven_reason IS NULL OR evidence_status = 'absent'",
+            name="unproven_only_absent",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUID_DEFAULT)
@@ -130,6 +137,9 @@ class ExtractedField(Base):
     )
     value_origin: Mapped[ValueOrigin] = mapped_column(state_column(ValueOrigin, "value_origin"))
     review_status: Mapped[ReviewStatus] = mapped_column(state_column(ReviewStatus, "review_status"))
+    unproven_reason: Mapped[UnprovenReason | None] = mapped_column(
+        state_column(UnprovenReason, "unproven_reason")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

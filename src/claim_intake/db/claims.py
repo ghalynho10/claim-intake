@@ -25,6 +25,7 @@ from claim_intake.db.states import (
     EvidenceStatus,
     ReviewStatus,
     RunOutcome,
+    UnprovenReason,
     ValueOrigin,
 )
 from claim_intake.fields import FieldName
@@ -40,11 +41,14 @@ class ClaimNotExtracting(Exception):
 
 @dataclass(frozen=True)
 class FieldResult:
-    """What to store for one field: a value with its unit ranges, or nothing."""
+    """What to store for one field: a value with its unit ranges, or nothing.
+    `unproven` names why a value the model gave was dropped (spec 0011); it
+    is stored only on an absent row."""
 
     name: FieldName
     value: str | None
     spans: Sequence[tuple[int, int]]
+    unproven: UnprovenReason | None = None
 
     @property
     def found(self) -> bool:
@@ -80,6 +84,7 @@ class FieldView:
     citations: list[CitationView]
     proposed_value: str | None
     review_status: ReviewStatus
+    unproven_reason: UnprovenReason | None = None
 
 
 @dataclass(frozen=True)
@@ -177,6 +182,8 @@ def save_fields(
         raise ValueError("save_fields needs exactly one result per field")
     for result in results:
         found = result.found
+        if found and result.unproven is not None:
+            raise ValueError("a found field carries no unproven reason")
         row = ExtractedField(
             claim_id=claim_id,
             field_name=result.name.value,
@@ -185,6 +192,7 @@ def save_fields(
             evidence_status=EvidenceStatus.FOUND if found else EvidenceStatus.ABSENT,
             value_origin=ValueOrigin.MODEL_PROPOSED,
             review_status=ReviewStatus.PENDING,
+            unproven_reason=None if found else result.unproven,
         )
         session.add(row)
         session.flush()
@@ -294,6 +302,7 @@ def read_claim(session: Session, claim_id: uuid.UUID) -> ClaimView:
                 views,
                 proposed_value=row.proposed_value,
                 review_status=row.review_status,
+                unproven_reason=row.unproven_reason,
             )
         )
     return ClaimView(claim.id, claim.status, claim.version, fields)

@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TypeGuard
 
-from claim_intake.db.states import RunOutcome
+from claim_intake.db.states import EvidenceStatus, RunOutcome, UnprovenReason
 from claim_intake.fields import CHOICE_VALUES, FieldName
 from claim_intake.llm.client import JsonObject
 
@@ -32,11 +32,19 @@ class Span:
 
 @dataclass(frozen=True)
 class ParsedField:
-    """One field after parsing: a value with its citations, or nothing."""
+    """One field after parsing: a value with its citations, a state with its
+    citations, or nothing (spec 0011).
+
+    At most one of `value`, `state` and `unproven` is set. `state` is only
+    `conflicting`, `ambiguous` or `unreadable`. `unproven` names why a value
+    the model gave was dropped; a plain absent field has none.
+    """
 
     name: FieldName
     value: str | None = None
     citations: tuple[Span, ...] = ()
+    state: EvidenceStatus | None = None
+    unproven: UnprovenReason | None = None
 
     @property
     def found(self) -> bool:
@@ -230,7 +238,7 @@ def _field(
         # A usable value with nothing to cite it (none given, or an
         # `ambiguous_block` took them): absent, and counted (spec 0006).
         drops.append(Drop(name, "uncited_value"))
-        return ParsedField(name)
+        return ParsedField(name, unproven=UnprovenReason.UNCITED_VALUE)
 
     spans: set[Span] = set()
     for cite in line.citations:

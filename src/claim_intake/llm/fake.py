@@ -4,11 +4,17 @@ Its replies copy the shape the real API sends (spike 0005): each field name sits
 in an uncited text block and each cited value alone in its own block, for example
 `'policy_number: absent\\nreporter_name: '`, then `'Tariq Whitfield'` with its
 citation, then `'\\nreporter_contact: '`. The fake never builds SDK objects.
+
+A state answer (spec 0011) is written the same way: `state_line` puts the state
+word where a value would go, cited on the lines that show the state, so tests
+and the browser tests drive `conflicting`, `ambiguous` and `unreadable` without
+a paid call.
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+from claim_intake.db.states import EvidenceStatus
 from claim_intake.llm.client import JsonObject, ModelCallError, ModelReply
 
 FAKE_MODEL = "fake-model"
@@ -42,6 +48,14 @@ class ScriptedLine:
     name: str
     value: str | None
     cites: Sequence[Cite] = ()
+
+
+def state_line(name: str, state: EvidenceStatus, cites: Sequence[Cite] = ()) -> ScriptedLine:
+    """A line naming an evidence state: `name: conflicting`, its word cited on
+    `cites`. No cites leaves the word uncited, as a model that quotes nothing."""
+    if state in (EvidenceStatus.FOUND, EvidenceStatus.ABSENT):
+        raise ValueError("a state line names conflicting, ambiguous or unreadable")
+    return ScriptedLine(name, state.value, cites)
 
 
 def reply_content(lines: Sequence[ScriptedLine]) -> list[JsonObject]:
