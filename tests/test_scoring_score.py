@@ -17,6 +17,7 @@ from claim_intake.generator.models import Packet
 from claim_intake.generator.pipeline import DEV_COUNT, build_packet
 from claim_intake.llm.client import JsonObject
 from claim_intake.llm.fake import Cite, ScriptedLine, make_reply, reply_content
+from claim_intake.llm.prompt import PROMPT_LABEL
 from claim_intake.scoring import __main__ as command
 from claim_intake.scoring.files import FieldCounts, read_baseline, write_recording
 from claim_intake.scoring.match import Label
@@ -90,7 +91,7 @@ def test_three_perfect_recordings_score_and_match_their_baseline(
     assert _score(packets, tmp_path) == 0
 
     out = capsys.readouterr().out
-    assert f"scoring version {SCORING_VERSION} · prompt intake-v2" in out
+    assert f"scoring version {SCORING_VERSION} · prompt {PROMPT_LABEL}" in out
     assert "scored 3/3, failed 0" in out
     assert "baseline: equal" in out
     row = next(line for line in out.splitlines() if line.startswith("loss_date "))

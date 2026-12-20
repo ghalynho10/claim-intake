@@ -7,6 +7,7 @@ import pytest
 from claim_intake.fields import CHOICE_VALUES, FieldName
 from claim_intake.generator.formatters import PHRASES, all_phrases
 from claim_intake.generator.pipeline import DEV_COUNT
+from claim_intake.llm.parse import STATE_WORDS
 from claim_intake.llm.prompt import (
     INSTRUCTION,
     PROMPT_HASH,
@@ -50,8 +51,35 @@ def test_document_is_declared_data_and_absent_is_the_empty_answer() -> None:
     )
 
 
+def _meaning_lines() -> dict[str, str]:
+    lines = [ln for ln in SYSTEM_PROMPT.splitlines() if re.match(r'^"[a-z]+" means ', ln)]
+    return {ln.split('"')[1]: ln for ln in lines}
+
+
+def test_the_prompt_names_the_parsers_three_state_words() -> None:
+    """covers: AC-26. The prompt's words are the ones the parser keeps, no more."""
+    assert set(_meaning_lines()) == set(STATE_WORDS)
+
+
+@pytest.mark.parametrize("word", sorted(STATE_WORDS))
+def test_each_state_word_has_one_plain_sentence_of_meaning(word: str) -> None:
+    """covers: AC-26."""
+    line = _meaning_lines()[word]
+    assert line.endswith(".")
+    assert ". " not in line, "one sentence per state word"
+
+
+def test_a_state_answer_must_quote_the_lines_that_show_it() -> None:
+    """covers: AC-26. A state with no valid citation is dropped as
+    state_without_citation, and conflicting needs two lines."""
+    assert "write one of these three words as the value instead, and cite the lines" in (
+        SYSTEM_PROMPT
+    )
+    assert "so cite each line that gives one." in _meaning_lines()["conflicting"]
+
+
 def test_hash_is_twelve_hex_and_changes_with_any_part() -> None:
-    assert PROMPT_LABEL == "intake-v2"
+    assert PROMPT_LABEL == "intake-v3"
     assert re.fullmatch(r"[0-9a-f]{12}", PROMPT_HASH)
     assert prompt_hash() == PROMPT_HASH
     assert prompt_hash(system=SYSTEM_PROMPT + " ") != PROMPT_HASH

@@ -2,15 +2,17 @@
 
 The label and hash are recorded with every model attempt, so a result can always
 be traced to the exact words that produced it. Change the wording only together
-with the label. The prompt carries no example sentences: the dev set repeats one
-sentence per field per family, and examples copied from it would flatter results.
+with the label. intake-v3 (spec 0011) adds the three state words, which the parser
+keeps only with valid citations. The prompt carries no example sentences: the dev
+set repeats one sentence per field per family, and examples copied from it would
+flatter results.
 """
 
 import hashlib
 
 from claim_intake.fields import FieldName
 
-PROMPT_LABEL = "intake-v2"
+PROMPT_LABEL = "intake-v3"
 
 _MEANINGS: dict[FieldName, str] = {
     FieldName.POLICY_NUMBER: "the insurance policy number, one alphanumeric token",
@@ -53,6 +55,10 @@ Answer with exactly one line per field, in the order above, in the form "field_n
 For reporter_relationship, injuries_reported and police_report_filed, the value is one word from the list given for that field.
 For every other field, write the value as it appears in the document, with no explanation or quotation.
 When the document does not state a field, write "field_name: absent" with no citation.
+When the document speaks to a field but gives no single value for it, write one of these three words as the value instead, and cite the lines that show it:
+"unreadable" means the text that gives the field is too damaged or garbled to read.
+"conflicting" means the document gives two or more different values for the field, so cite each line that gives one.
+"ambiguous" means the document points to more than one possible value and does not say which one is meant.
 A numeric date is US month then day. A time without AM or PM is 24 hour.
 Write nothing before or after the {len(FieldName)} lines."""  # noqa: E501
 
