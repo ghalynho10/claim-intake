@@ -27,14 +27,17 @@ from claim_intake.scoring.files import (
     Recording,
     ordered_baseline,
 )
-from claim_intake.scoring.match import Label, field_label
+from claim_intake.scoring.match import UNSETTLED_STATUSES, Label, field_label
 from claim_intake.units import split_units
 
 # Raise on any change to the matching rules or the counts, and rewrite
 # `baseline.json` in the same commit. 2: a field carrying a
 # `value_not_in_citation` drop is never `absent_all_citations_dropped`.
 # 3: an unsettled key is labelled `withheld` or `asserted` (spec 0010).
-SCORING_VERSION = 3
+# 4: a parsed state scores `correct` or `wrong_state` on an unsettled key and
+# `false_state` on a found or absent key; `state_correct` counts the first
+# apart from `correct`, and the parser's new drops count (spec 0011).
+SCORING_VERSION = 4
 
 # Reasons a citation is dropped after its value passed: when every citation of
 # a field drops for one of these, the model found a value but cited it wrongly.
@@ -47,7 +50,19 @@ NOT_IN_CITATION = "value_not_in_citation"
 # only these really was left empty, so it is not `withheld_after_drop`.
 NO_VALUE_REASONS = frozenset({"empty_value", "absent_value"})
 
-LABEL_COUNTS: tuple[Label, ...] = tuple(Label)
+# The label counts of `FieldCounts`, in file order. `state_correct` is the
+# `correct` label on an unsettled key.
+LABEL_COUNTS: tuple[str, ...] = (
+    "correct",
+    "wrong_value",
+    "missed",
+    "false_find",
+    "false_state",
+    "withheld",
+    "asserted",
+    "state_correct",
+    "wrong_state",
+)
 INTEGRITY_COUNTS = (
     "found_with_valid_citation",
     "absent_all_citations_dropped",
@@ -57,12 +72,15 @@ INTEGRITY_COUNTS = (
 
 @dataclass(frozen=True)
 class PacketResult:
-    """One packet replayed: its outcome, and its labels and parse when scored."""
+    """One packet replayed: its outcome, and its labels and parse when scored.
+    `unsettled` names the fields whose key is conflicting, ambiguous or
+    unreadable, so a `correct` there is counted apart (spec 0011)."""
 
     packet_id: str
     outcome: RunOutcome
     labels: Mapping[FieldName, Label]
     parsed: ParsedReply | None
+    unsettled: frozenset[FieldName] = frozenset()
 
     @property
     def scored(self) -> bool:
@@ -93,7 +111,8 @@ def score_packet(packet: Packet, recording: Recording) -> PacketResult:
         return PacketResult(packet.packet_id, outcome, {}, None)
     expected = {e.field: e for e in packet.expected}
     labels = {f.name: field_label(f.name, expected[f.name], f) for f in parsed.fields}
-    return PacketResult(packet.packet_id, outcome, labels, parsed)
+    unsettled = frozenset(e.field for e in packet.expected if e.status in UNSETTLED_STATUSES)
+    return PacketResult(packet.packet_id, outcome, labels, parsed, unsettled)
 
 
 # --- counts ----------------------------------------------------------------------
@@ -113,6 +132,7 @@ def tally(results: Sequence[PacketResult]) -> Counts:
     labels: dict[FieldName, Counter[Label]] = {name: Counter() for name in FieldName}
     integrity: dict[FieldName, Counter[str]] = {name: Counter() for name in FieldName}
     drops: dict[FieldName, Counter[str]] = {name: Counter() for name in FieldName}
+    state_correct: Counter[FieldName] = Counter()
     unattributed: Counter[str] = Counter()
     failed: Counter[RunOutcome] = Counter()
 
@@ -122,6 +142,8 @@ def tally(results: Sequence[PacketResult]) -> Counts:
             continue
         for name, label in result.labels.items():
             labels[name][label] += 1
+            if label is Label.CORRECT and name in result.unsettled:
+                state_correct[name] += 1
         for drop in result.parsed.drops:
             if drop.field is None:
                 unattributed[drop.reason] += 1
@@ -140,12 +162,15 @@ def tally(results: Sequence[PacketResult]) -> Counts:
 
     field_counts = {
         name: FieldCounts(
-            correct=labels[name][Label.CORRECT],
+            correct=labels[name][Label.CORRECT] - state_correct[name],
             wrong_value=labels[name][Label.WRONG_VALUE],
             missed=labels[name][Label.MISSED],
             false_find=labels[name][Label.FALSE_FIND],
+            false_state=labels[name][Label.FALSE_STATE],
             withheld=labels[name][Label.WITHHELD],
             asserted=labels[name][Label.ASSERTED],
+            state_correct=state_correct[name],
+            wrong_state=labels[name][Label.WRONG_STATE],
             found_with_valid_citation=integrity[name]["found_with_valid_citation"],
             absent_all_citations_dropped=integrity[name]["absent_all_citations_dropped"],
             withheld_after_drop=integrity[name]["withheld_after_drop"],
@@ -162,8 +187,9 @@ def tally(results: Sequence[PacketResult]) -> Counts:
 
 # --- groups and tags (spec 0010, Report) -------------------------------------------
 
-# The labels a field's score counts as an error.
-ERROR_LABELS = frozenset({Label.WRONG_VALUE, Label.MISSED, Label.FALSE_FIND})
+# The labels a field's score counts as an error: the ones inside the accuracy
+# rate that are not `correct`.
+ERROR_LABELS = frozenset({Label.WRONG_VALUE, Label.MISSED, Label.FALSE_FIND, Label.FALSE_STATE})
 
 
 def split_groups(
@@ -237,6 +263,31 @@ def withheld_drop_reasons(results: Sequence[PacketResult]) -> dict[str, int]:
             field_reasons = {d.reason for d in result.parsed.drops if d.field is name}
             reasons.update(field_reasons - NO_VALUE_REASONS)
     return dict(sorted(reasons.items()))
+
+
+@dataclass(frozen=True)
+class StateRate:
+    """The unsettled keys of the scored set, by how they ended (spec 0011,
+    AC-37). The rate is `correct` over all four, never over the answered ones."""
+
+    correct: int
+    wrong_state: int
+    withheld: int
+    asserted: int
+
+    @property
+    def unsettled(self) -> int:
+        return self.correct + self.wrong_state + self.withheld + self.asserted
+
+
+def state_rate(counts: Sequence[FieldCounts]) -> StateRate:
+    """The state rate's four counts, summed over the fields given."""
+    return StateRate(
+        correct=sum(c.state_correct for c in counts),
+        wrong_state=sum(c.wrong_state for c in counts),
+        withheld=sum(c.withheld for c in counts),
+        asserted=sum(c.asserted for c in counts),
+    )
 
 
 def make_baseline(results: Sequence[PacketResult]) -> Baseline:
@@ -362,7 +413,7 @@ def _flat_counts(baseline: Baseline) -> dict[str, int]:
     """Every count in the baseline under a readable name, in report order."""
     flat: dict[str, int] = {"packets": baseline.packets}
     for name, counts in baseline.field_counts.items():
-        for key in (*(label.value for label in LABEL_COUNTS), *INTEGRITY_COUNTS):
+        for key in (*LABEL_COUNTS, *INTEGRITY_COUNTS):
             flat[f"{name.value}.{key}"] = getattr(counts, key)
         for reason, n in counts.drops.items():
             flat[f"{name.value}.drops.{reason}"] = n

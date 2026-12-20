@@ -89,8 +89,10 @@ def test_starter_and_hard_packets_print_as_separate_per_field_tables(
     hard = _section(out, "hard packets")
     assert starter[0] == "starter packets (scored 1/1):"
     assert hard[0] == "hard packets (scored 3/3):"
-    assert _cells(starter, "loss_date")[:7] == ["0", "0", "1", "0", "0", "0", "0/1"]
-    assert _cells(hard, "loss_date")[:7] == ["3", "0", "0", "0", "0", "0", "3/3"]
+    # correct, wrong_value, missed, false_find, false_state, withheld, asserted,
+    # state_correct, wrong_state, accuracy
+    assert _cells(starter, "loss_date")[:10] == ["0", "0", "1", "0", "0", "0", "0", "0", "0", "0/1"]
+    assert _cells(hard, "loss_date")[:10] == ["3", "0", "0", "0", "0", "0", "0", "0", "0", "3/3"]
 
 
 def test_a_run_with_no_hard_packet_says_so() -> None:
@@ -104,12 +106,15 @@ def test_accuracy_is_n_a_when_a_group_has_no_rated_label(packets: list[Packet]) 
     """covers: AC-26 in the report. Every loss_date key is unsettled: no rate."""
     results = [_result(p, {F.LOSS_DATE: Label.WITHHELD}) for p in packets[1:3]]
     out = _report(results, packets[1:3])
-    assert _cells(_section(out, "hard packets"), "loss_date")[:7] == [
+    assert _cells(_section(out, "hard packets"), "loss_date")[:10] == [
+        "0",
         "0",
         "0",
         "0",
         "0",
         "2",
+        "0",
+        "0",
         "0",
         "0/0",
     ]
@@ -128,8 +133,9 @@ def test_unsettled_totals_print_with_one_line_definitions(packets: list[Packet])
         _result(packets[3]),
     ]
     section = _section(_report(results, packets), "unsettled keys")
-    assert section[1] == f"  withheld: 1  ({WITHHELD_MEANS})"
-    assert section[2] == f"  asserted: 1  ({ASSERTED_MEANS})"
+    assert section[1] == "  state rate: 0/2 (0%) (the right state, over every unsettled key)"
+    assert section[4] == f"  withheld: 1  ({WITHHELD_MEANS})"
+    assert section[5] == f"  asserted: 1  ({ASSERTED_MEANS})"
 
 
 def test_withheld_after_a_drop_is_split_by_drop_reason(packets: list[Packet]) -> None:
@@ -147,8 +153,8 @@ def test_withheld_after_a_drop_is_split_by_drop_reason(packets: list[Packet]) ->
         _result(packets[3]),
     ]
     section = _section(_report(results, packets), "unsettled keys")
-    assert section[3].startswith("  withheld after a dropped value: 1, by drop reason")
-    assert section[4:] == ["    text_mismatch: 1", "    value_not_in_citation: 1"]
+    assert section[6].startswith("  withheld after a dropped value: 1, by drop reason")
+    assert section[7:] == ["    text_mismatch: 1", "    value_not_in_citation: 1"]
 
 
 @pytest.mark.parametrize("reason", ["empty_value", "absent_value"])
@@ -195,9 +201,14 @@ def test_a_tag_row_counts_only_its_fields_and_other_field_errors_apart(
     section = _section(_report(results, packets), "per tag")
     assert section[1].split()[:3] == ["tag", "scored", "failed"]
     assert section[1].endswith("other field errors")
-    # scored, failed, correct, wrong_value, missed, false_find, withheld, asserted, other
-    assert _cells(section, "conflicting_dates") == ["2", "0", "0", "1", "0", "0", "0", "1", "2"]
-    assert _cells(section, "multiple_vehicles") == ["0", "1", "0", "0", "0", "0", "0", "0", "0"]
+    # scored, failed, correct, wrong_value, missed, false_find, false_state,
+    # withheld, asserted, wrong_state, other
+    assert _cells(section, "conflicting_dates") == [
+        *("2", "0", "0", "1", "0", "0", "0", "0", "1", "0", "2")
+    ]
+    assert _cells(section, "multiple_vehicles") == [
+        *("0", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0")
+    ]
 
 
 def test_other_field_errors_count_missed_and_false_find_too(packets: list[Packet]) -> None:

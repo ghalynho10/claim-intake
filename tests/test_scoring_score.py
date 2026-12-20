@@ -94,8 +94,9 @@ def test_three_perfect_recordings_score_and_match_their_baseline(
     assert "scored 3/3, failed 0" in out
     assert "baseline: equal" in out
     row = next(line for line in out.splitlines() if line.startswith("loss_date "))
-    # correct, wrong_value, missed, false_find, withheld, asserted, accuracy
-    assert row.split()[1:8] == ["3", "0", "0", "0", "0", "0", "3/3"]
+    # correct, wrong_value, missed, false_find, false_state, withheld, asserted,
+    # state_correct, wrong_state, accuracy
+    assert row.split()[1:11] == ["3", "0", "0", "0", "0", "0", "0", "0", "0", "3/3"]
     baseline = read_baseline(tmp_path)
     assert baseline is not None
     assert baseline.field_counts[F.LOSS_DATE].correct == 3
@@ -318,10 +319,11 @@ def test_the_committed_recordings_score_equal_to_the_committed_baseline(
     assert committed is not None and committed.scoring_version == SCORING_VERSION
 
 
-def test_the_scoring_version_marks_the_spec_0010_unsettled_labels() -> None:
-    """covers: spec 0010 AC-31. Version 2 was spec 0008's counting rule; version 3
-    adds `withheld` and `asserted`, so reports across the change never compare equal."""
-    assert SCORING_VERSION == 3
+def test_the_scoring_version_marks_the_spec_0011_state_labels() -> None:
+    """covers: spec 0011 AC-38 (and spec 0010 AC-31 before it). Version 3 added
+    `withheld` and `asserted`; version 4 scores parsed states, so reports across
+    the change never compare equal."""
+    assert SCORING_VERSION == 4
 
 
 def test_a_version_2_baseline_still_loads_and_differs_only_in_its_version(
@@ -778,8 +780,9 @@ def test_unsettled_labels_are_outside_the_accuracy_rate(
     assert _score(packets, tmp_path, update=True) == 0
     out = capsys.readouterr().out
     row = next(line for line in out.splitlines() if line.startswith("loss_date "))
-    # correct, wrong_value, missed, false_find, withheld, asserted, accuracy
-    assert row.split()[1:8] == ["2", "0", "0", "0", "0", "1", "2/2"]
+    # correct, wrong_value, missed, false_find, false_state, withheld, asserted,
+    # state_correct, wrong_state, accuracy
+    assert row.split()[1:11] == ["2", "0", "0", "0", "0", "0", "1", "0", "0", "2/2"]
 
 
 def test_a_value_the_parser_dropped_counts_as_withheld_after_drop() -> None:

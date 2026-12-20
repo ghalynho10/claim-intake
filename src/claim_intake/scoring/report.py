@@ -16,6 +16,7 @@ from claim_intake.scoring.score import (
     RecordingProblem,
     TagRow,
     split_groups,
+    state_rate,
     tag_rows,
     tally,
     withheld_drop_reasons,
@@ -29,8 +30,11 @@ _COLUMNS = (
     "wrong_value",
     "missed",
     "false_find",
+    "false_state",
     "withheld",
     "asserted",
+    "state_correct",
+    "wrong_state",
     "accuracy",
     "found_with_valid_citation",
     "absent_all_citations_dropped",
@@ -41,14 +45,18 @@ _TAG_LABELS = (
     Label.WRONG_VALUE,
     Label.MISSED,
     Label.FALSE_FIND,
+    Label.FALSE_STATE,
     Label.WITHHELD,
     Label.ASSERTED,
+    Label.WRONG_STATE,
 )
 _TAG_COLUMNS = ("scored", "failed", *(label.value for label in _TAG_LABELS), "other field errors")
 
 # One line each, printed beside the figures (spec 0010, AC-30).
 WITHHELD_MEANS = "the key is unsettled and the parser ended with no value"
 ASSERTED_MEANS = "the key is unsettled and the parser ended with a value"
+STATE_CORRECT_MEANS = "the key is unsettled and the parser kept that same state"
+WRONG_STATE_MEANS = "the key is unsettled and the parser kept another state"
 UNSETTLED_TITLE = (
     "unsettled keys (conflicting, ambiguous or unreadable), outside the accuracy rate:"
 )
@@ -57,8 +65,9 @@ UNSETTLED_TITLE = (
 def accuracy(correct: int, scored: int) -> str:
     """`18/20 (90%)`, the percent rounded half up to a whole number.
 
-    `scored` is `correct + wrong_value + missed + false_find`: `withheld` and
-    `asserted` are in neither part of the rate (spec 0010, AC-26).
+    `scored` is `correct + wrong_value + missed + false_find + false_state`:
+    no label on an unsettled key is in either part of the rate (spec 0010,
+    AC-26; spec 0011, AC-33).
     """
     if scored == 0:
         return f"{correct}/0 (n/a)"
@@ -106,9 +115,14 @@ def _table(title: str, results: Sequence[PacketResult]) -> list[str]:
             c.wrong_value,
             c.missed,
             c.false_find,
+            c.false_state,
             c.withheld,
             c.asserted,
-            accuracy(c.correct, c.correct + c.wrong_value + c.missed + c.false_find),
+            c.state_correct,
+            c.wrong_state,
+            accuracy(
+                c.correct, c.correct + c.wrong_value + c.missed + c.false_find + c.false_state
+            ),
             c.found_with_valid_citation,
             c.absent_all_citations_dropped,
             sum(c.drops.values()),
@@ -118,16 +132,20 @@ def _table(title: str, results: Sequence[PacketResult]) -> list[str]:
 
 
 def _unsettled(baseline: Baseline, results: Sequence[PacketResult]) -> list[str]:
-    """Totals of `withheld` and `asserted`, each with its meaning, and the
-    `withheld` fields whose value the parser dropped, by reason (AC-27, AC-30)."""
-    counts = baseline.field_counts.values()
-    withheld = sum(c.withheld for c in counts)
-    asserted = sum(c.asserted for c in counts)
+    """The state rate over every unsettled key, the four counts it is built
+    from, each with its meaning, and the `withheld` fields whose value the
+    parser dropped, by reason (spec 0010, AC-27, AC-30; spec 0011, AC-37)."""
+    counts = list(baseline.field_counts.values())
+    rate = state_rate(counts)
     after_drop = sum(c.withheld_after_drop for c in counts)
     lines = [
         UNSETTLED_TITLE,
-        f"  withheld: {withheld}  ({WITHHELD_MEANS})",
-        f"  asserted: {asserted}  ({ASSERTED_MEANS})",
+        f"  state rate: {accuracy(rate.correct, rate.unsettled)}"
+        " (the right state, over every unsettled key)",
+        f"  correct: {rate.correct}  ({STATE_CORRECT_MEANS})",
+        f"  wrong_state: {rate.wrong_state}  ({WRONG_STATE_MEANS})",
+        f"  withheld: {rate.withheld}  ({WITHHELD_MEANS})",
+        f"  asserted: {rate.asserted}  ({ASSERTED_MEANS})",
         f"  withheld after a dropped value: {after_drop}, by drop reason"
         " (a field with two reasons counts under both):",
     ]
