@@ -1,17 +1,17 @@
 {
   "packet_id": "pkt-025",
-  "request_fingerprint": "b750b6c3cce0045865c1396ec8889498581ee0c666be3e430548a88e2853d9b9",
-  "prompt_label": "intake-v2",
-  "prompt_hash": "cb6a767837cf",
+  "request_fingerprint": "8e5c2d731cd0e1e2cac080652f0d8bd82e34cce69e6ae770d128ce5d73f5cd3b",
+  "prompt_label": "intake-v3",
+  "prompt_hash": "5ff7c71d75fc",
   "model": "claude-sonnet-5-5",
   "effort": "medium",
   "max_tokens": 2000,
   "max_attempts": 2,
-  "recorded_on": "2026-12-17",
+  "recorded_on": "2026-12-19",
   "attempts": 1,
   "outcome": "succeeded",
   "raw_reply": {
-    "id": "msg_011Ci7o7kvGq24i98ZDHjfmx",
+    "id": "msg_011CiCGuqiCYGrpyRx1ouMnU",
     "container": null,
     "content": [
       {
@@ -156,7 +156,27 @@
       },
       {
         "citations": null,
-        "text": "\nvehicle_make: absent\nvehicle_model: ",
+        "text": "\nvehicle_make: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Our car is a 2022 Prius.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 12,
+            "file_id": null,
+            "start_block_index": 11,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "Toyota",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nvehicle_model: ",
         "type": "text"
       },
       {
@@ -313,6 +333,11 @@
         ],
         "text": "TY3302818",
         "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\n\nCorrection on vehicle_make: the document only says \"Prius\" and does not state the make.\n\nvehicle_make: absent",
+        "type": "text"
       }
     ],
     "diagnostics": null,
@@ -330,8 +355,8 @@
       "cache_creation_input_tokens": 0,
       "cache_read_input_tokens": 0,
       "inference_geo": "global",
-      "input_tokens": 2154,
-      "output_tokens": 532,
+      "input_tokens": 2282,
+      "output_tokens": 591,
       "output_tokens_details": {
         "thinking_tokens": 0
       },

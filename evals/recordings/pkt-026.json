@@ -1,17 +1,17 @@
 {
   "packet_id": "pkt-026",
-  "request_fingerprint": "61cfdee76a0e8c056b5e9b4c14d3853a9332504b50d6830d906d5e3b8fbe8c85",
-  "prompt_label": "intake-v2",
-  "prompt_hash": "cb6a767837cf",
+  "request_fingerprint": "14c399534192a4a7bac08130a0b147913493da696b11f8fa7a5a90e635441557",
+  "prompt_label": "intake-v3",
+  "prompt_hash": "5ff7c71d75fc",
   "model": "claude-sonnet-5-5",
   "effort": "medium",
   "max_tokens": 2000,
   "max_attempts": 2,
-  "recorded_on": "2026-12-17",
+  "recorded_on": "2026-12-19",
   "attempts": 1,
   "outcome": "succeeded",
   "raw_reply": {
-    "id": "msg_011Ci7o81yPkWJ2ukUAmqFMS",
+    "id": "msg_011CiCGv8XjWhkLJaxwtDKKL",
     "container": null,
     "content": [
       {
@@ -22,12 +22,12 @@
       {
         "citations": [
           {
-            "cited_text": "From: Dmitri Quintero <hz6377@example.com>",
+            "cited_text": "Dmitri Quintero",
             "document_index": 0,
             "document_title": null,
-            "end_block_index": 1,
+            "end_block_index": 21,
             "file_id": null,
-            "start_block_index": 0,
+            "start_block_index": 20,
             "type": "content_block_location"
           }
         ],
@@ -76,7 +76,7 @@
       },
       {
         "citations": null,
-        "text": "\nloss_date: ",
+        "text": "\nloss_date: conflicting ",
         "type": "text"
       },
       {
@@ -89,9 +89,18 @@
             "file_id": null,
             "start_block_index": 7,
             "type": "content_block_location"
+          },
+          {
+            "cited_text": "Another record lists the loss date as 06/11/2026.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 19,
+            "file_id": null,
+            "start_block_index": 18,
+            "type": "content_block_location"
           }
         ],
-        "text": "06/14/2026",
+        "text": "06/14/2026; 06/11/2026",
         "type": "text"
       },
       {
@@ -315,8 +324,8 @@
       "cache_creation_input_tokens": 0,
       "cache_read_input_tokens": 0,
       "inference_geo": "global",
-      "input_tokens": 2150,
-      "output_tokens": 512,
+      "input_tokens": 2278,
+      "output_tokens": 528,
       "output_tokens_details": {
         "thinking_tokens": 0
       },

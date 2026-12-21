@@ -1,17 +1,17 @@
 {
   "packet_id": "pkt-043",
-  "request_fingerprint": "6d4fc9bc0da142f3946568abe83bdd2df61d27378b9c0a0dce5cb5f2b9c13aec",
-  "prompt_label": "intake-v2",
-  "prompt_hash": "cb6a767837cf",
+  "request_fingerprint": "6bedef89c36332169aa9f86f594253b28f73a54ae2583fec9f1814573d0e4602",
+  "prompt_label": "intake-v3",
+  "prompt_hash": "5ff7c71d75fc",
   "model": "claude-sonnet-5-5",
   "effort": "medium",
   "max_tokens": 2000,
   "max_attempts": 2,
-  "recorded_on": "2026-12-17",
+  "recorded_on": "2026-12-19",
   "attempts": 1,
   "outcome": "succeeded",
   "raw_reply": {
-    "id": "msg_011Ci7oBkAjyieTY2VFzXoMa",
+    "id": "msg_011CiCGzHeGouoXsCPbQ8ye1",
     "container": null,
     "content": [
       {
@@ -42,12 +42,12 @@
       {
         "citations": [
           {
-            "cited_text": "From: Maria Rasmussen <bq6188@example.com>",
+            "cited_text": "Maria Rasmussen",
             "document_index": 0,
             "document_title": null,
-            "end_block_index": 1,
+            "end_block_index": 20,
             "file_id": null,
-            "start_block_index": 0,
+            "start_block_index": 19,
             "type": "content_block_location"
           }
         ],
@@ -355,7 +355,7 @@
       "cache_creation_input_tokens": 0,
       "cache_read_input_tokens": 0,
       "inference_geo": "global",
-      "input_tokens": 2118,
+      "input_tokens": 2246,
       "output_tokens": 550,
       "output_tokens_details": {
         "thinking_tokens": 0

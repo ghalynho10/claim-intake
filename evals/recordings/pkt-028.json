@@ -1,17 +1,17 @@
 {
   "packet_id": "pkt-028",
-  "request_fingerprint": "4aaf3869d4c3f07ec01c02e93e02dc3d90e4ac7eec01c83bff2086304a1d3a73",
-  "prompt_label": "intake-v2",
-  "prompt_hash": "cb6a767837cf",
+  "request_fingerprint": "bd8f0ef63dc94ffd32c0cc9223df3c6d66a96581d4aa2147601bc456beaf210c",
+  "prompt_label": "intake-v3",
+  "prompt_hash": "5ff7c71d75fc",
   "model": "claude-sonnet-5-5",
   "effort": "medium",
   "max_tokens": 2000,
   "max_attempts": 2,
-  "recorded_on": "2026-12-17",
+  "recorded_on": "2026-12-19",
   "attempts": 1,
   "outcome": "succeeded",
   "raw_reply": {
-    "id": "msg_011Ci7o8UttbrTWD2uBQKrLR",
+    "id": "msg_011CiCGvebVE5giUHJDjGuKE",
     "container": null,
     "content": [
       {
@@ -76,7 +76,7 @@
       },
       {
         "citations": null,
-        "text": "\nreporter_relationship: absent\nloss_date: ",
+        "text": "\nreporter_relationship: absent\nloss_date: conflicting ",
         "type": "text"
       },
       {
@@ -92,6 +92,26 @@
           }
         ],
         "text": "2026-08-25",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": " ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "I also have 2026-08-23 written down as the day it happened.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 18,
+            "file_id": null,
+            "start_block_index": 17,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "2026-08-23",
         "type": "text"
       },
       {
@@ -315,8 +335,8 @@
       "cache_creation_input_tokens": 0,
       "cache_read_input_tokens": 0,
       "inference_geo": "global",
-      "input_tokens": 2111,
-      "output_tokens": 504,
+      "input_tokens": 2239,
+      "output_tokens": 533,
       "output_tokens_details": {
         "thinking_tokens": 0
       },

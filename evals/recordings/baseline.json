@@ -296,7 +296,7 @@
         "policy_number": "correct",
         "reporter_name": "correct",
         "reporter_contact": "correct",
-        "reporter_relationship": "correct",
+        "reporter_relationship": "false_find",
         "loss_date": "correct",
         "loss_time": "correct",
         "loss_location": "correct",
@@ -344,7 +344,7 @@
         "policy_number": "correct",
         "reporter_name": "correct",
         "reporter_contact": "correct",
-        "reporter_relationship": "correct",
+        "reporter_relationship": "missed",
         "loss_date": "correct",
         "loss_time": "correct",
         "loss_location": "correct",
@@ -609,7 +609,7 @@
         "reporter_name": "correct",
         "reporter_contact": "correct",
         "reporter_relationship": "correct",
-        "loss_date": "asserted",
+        "loss_date": "withheld",
         "loss_time": "correct",
         "loss_location": "correct",
         "loss_description": "correct",
@@ -633,7 +633,7 @@
         "reporter_name": "correct",
         "reporter_contact": "correct",
         "reporter_relationship": "correct",
-        "loss_date": "asserted",
+        "loss_date": "withheld",
         "loss_time": "correct",
         "loss_location": "correct",
         "loss_description": "correct",
@@ -657,7 +657,7 @@
         "reporter_name": "correct",
         "reporter_contact": "correct",
         "reporter_relationship": "correct",
-        "loss_date": "asserted",
+        "loss_date": "withheld",
         "loss_time": "correct",
         "loss_location": "correct",
         "loss_description": "correct",
@@ -678,10 +678,10 @@
       "outcome": "succeeded",
       "fields": {
         "policy_number": "correct",
-        "reporter_name": "correct",
+        "reporter_name": "false_state",
         "reporter_contact": "correct",
         "reporter_relationship": "correct",
-        "loss_date": "asserted",
+        "loss_date": "correct",
         "loss_time": "correct",
         "loss_location": "correct",
         "loss_description": "correct",
@@ -705,7 +705,7 @@
         "reporter_name": "correct",
         "reporter_contact": "correct",
         "reporter_relationship": "correct",
-        "loss_date": "asserted",
+        "loss_date": "withheld",
         "loss_time": "correct",
         "loss_location": "correct",
         "loss_description": "correct",
@@ -736,7 +736,7 @@
         "vehicle_year": "correct",
         "vehicle_make": "correct",
         "vehicle_model": "correct",
-        "driver_name": "withheld",
+        "driver_name": "correct",
         "other_party_name": "correct",
         "other_party_vehicle": "correct",
         "other_party_insurer": "correct",
@@ -808,7 +808,7 @@
         "vehicle_year": "correct",
         "vehicle_make": "correct",
         "vehicle_model": "correct",
-        "driver_name": "withheld",
+        "driver_name": "correct",
         "other_party_name": "correct",
         "other_party_vehicle": "correct",
         "other_party_insurer": "correct",
@@ -832,7 +832,7 @@
         "vehicle_year": "correct",
         "vehicle_make": "correct",
         "vehicle_model": "correct",
-        "driver_name": "withheld",
+        "driver_name": "correct",
         "other_party_name": "correct",
         "other_party_vehicle": "correct",
         "other_party_insurer": "correct",
@@ -1064,7 +1064,7 @@
         "policy_number": "correct",
         "reporter_name": "correct",
         "reporter_contact": "correct",
-        "reporter_relationship": "wrong_value",
+        "reporter_relationship": "correct",
         "loss_date": "correct",
         "loss_time": "correct",
         "loss_location": "correct",
@@ -1569,7 +1569,7 @@
         "reporter_name": "correct",
         "reporter_contact": "correct",
         "reporter_relationship": "correct",
-        "loss_date": "asserted",
+        "loss_date": "correct",
         "loss_time": "correct",
         "loss_location": "correct",
         "loss_description": "correct",
@@ -1594,7 +1594,7 @@
         "reporter_contact": "correct",
         "reporter_relationship": "correct",
         "loss_date": "correct",
-        "loss_time": "withheld",
+        "loss_time": "correct",
         "loss_location": "correct",
         "loss_description": "correct",
         "vehicle_year": "correct",
@@ -1615,7 +1615,7 @@
       "fields": {
         "policy_number": "correct",
         "reporter_name": "correct",
-        "reporter_contact": "asserted",
+        "reporter_contact": "withheld",
         "reporter_relationship": "correct",
         "loss_date": "correct",
         "loss_time": "correct",
@@ -1700,16 +1700,16 @@
       "drops": {}
     },
     "reporter_name": {
-      "correct": 70,
+      "correct": 69,
       "wrong_value": 0,
       "missed": 0,
       "false_find": 0,
-      "false_state": 0,
+      "false_state": 1,
       "withheld": 0,
       "asserted": 0,
       "state_correct": 0,
       "wrong_state": 0,
-      "found_with_valid_citation": 56,
+      "found_with_valid_citation": 55,
       "absent_all_citations_dropped": 0,
       "withheld_after_drop": 0,
       "drops": {}
@@ -1720,20 +1720,22 @@
       "missed": 0,
       "false_find": 0,
       "false_state": 0,
-      "withheld": 0,
-      "asserted": 1,
+      "withheld": 1,
+      "asserted": 0,
       "state_correct": 0,
       "wrong_state": 0,
-      "found_with_valid_citation": 56,
+      "found_with_valid_citation": 55,
       "absent_all_citations_dropped": 0,
-      "withheld_after_drop": 0,
-      "drops": {}
+      "withheld_after_drop": 1,
+      "drops": {
+        "value_not_in_citation": 1
+      }
     },
     "reporter_relationship": {
-      "correct": 68,
-      "wrong_value": 1,
-      "missed": 0,
-      "false_find": 1,
+      "correct": 67,
+      "wrong_value": 0,
+      "missed": 1,
+      "false_find": 2,
       "false_state": 0,
       "withheld": 0,
       "asserted": 0,
@@ -1742,7 +1744,9 @@
       "found_with_valid_citation": 57,
       "absent_all_citations_dropped": 0,
       "withheld_after_drop": 0,
-      "drops": {}
+      "drops": {
+        "repeated_field": 2
+      }
     },
     "loss_date": {
       "correct": 64,
@@ -1750,14 +1754,16 @@
       "missed": 0,
       "false_find": 0,
       "false_state": 0,
-      "withheld": 0,
-      "asserted": 6,
-      "state_correct": 0,
+      "withheld": 4,
+      "asserted": 0,
+      "state_correct": 2,
       "wrong_state": 0,
-      "found_with_valid_citation": 70,
+      "found_with_valid_citation": 64,
       "absent_all_citations_dropped": 0,
-      "withheld_after_drop": 0,
-      "drops": {}
+      "withheld_after_drop": 4,
+      "drops": {
+        "value_not_in_citation": 4
+      }
     },
     "loss_time": {
       "correct": 69,
@@ -1765,9 +1771,9 @@
       "missed": 0,
       "false_find": 0,
       "false_state": 0,
-      "withheld": 1,
+      "withheld": 0,
       "asserted": 0,
-      "state_correct": 0,
+      "state_correct": 1,
       "wrong_state": 0,
       "found_with_valid_citation": 56,
       "absent_all_citations_dropped": 0,
@@ -1833,7 +1839,7 @@
       "absent_all_citations_dropped": 0,
       "withheld_after_drop": 0,
       "drops": {
-        "value_not_in_citation": 1
+        "repeated_field": 1
       }
     },
     "vehicle_model": {
@@ -1857,14 +1863,16 @@
       "missed": 0,
       "false_find": 0,
       "false_state": 0,
-      "withheld": 5,
+      "withheld": 2,
       "asserted": 0,
-      "state_correct": 0,
+      "state_correct": 3,
       "wrong_state": 0,
       "found_with_valid_citation": 51,
       "absent_all_citations_dropped": 0,
-      "withheld_after_drop": 0,
-      "drops": {}
+      "withheld_after_drop": 2,
+      "drops": {
+        "value_not_in_citation": 2
+      }
     },
     "other_party_name": {
       "correct": 70,

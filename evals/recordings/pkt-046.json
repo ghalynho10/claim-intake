@@ -1,17 +1,17 @@
 {
   "packet_id": "pkt-046",
-  "request_fingerprint": "5bdd720466de07f3d37e36ef2eb9eaba17db3e985cad9968b1795fcac02e3a41",
-  "prompt_label": "intake-v2",
-  "prompt_hash": "cb6a767837cf",
+  "request_fingerprint": "7bcd67fab7256a9ab3f6e2438d86dcfbcf024ab4dd6bda095a5a6033a5ec691f",
+  "prompt_label": "intake-v3",
+  "prompt_hash": "5ff7c71d75fc",
   "model": "claude-sonnet-5-5",
   "effort": "medium",
   "max_tokens": 2000,
   "max_attempts": 2,
-  "recorded_on": "2026-12-17",
+  "recorded_on": "2026-12-19",
   "attempts": 1,
   "outcome": "succeeded",
   "raw_reply": {
-    "id": "msg_011Ci7oCRaKx56du6u4S9SvL",
+    "id": "msg_011CiCH15HuBLVxTx8Yg3SWY",
     "container": null,
     "content": [
       {
@@ -22,12 +22,12 @@
       {
         "citations": [
           {
-            "cited_text": "From: Ravi Szabo <rm2204@example.com>",
+            "cited_text": "Ravi Szabo",
             "document_index": 0,
             "document_title": null,
-            "end_block_index": 1,
+            "end_block_index": 21,
             "file_id": null,
-            "start_block_index": 0,
+            "start_block_index": 20,
             "type": "content_block_location"
           }
         ],
@@ -335,7 +335,7 @@
       "cache_creation_input_tokens": 0,
       "cache_read_input_tokens": 0,
       "inference_geo": "global",
-      "input_tokens": 2136,
+      "input_tokens": 2264,
       "output_tokens": 528,
       "output_tokens_details": {
         "thinking_tokens": 0

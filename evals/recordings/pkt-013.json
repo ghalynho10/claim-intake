@@ -1,17 +1,17 @@
 {
   "packet_id": "pkt-013",
-  "request_fingerprint": "9a1d7f50c3e1fcaa671480a98b8f5c01232104e2d114591b9f3d1c9c365a6259",
-  "prompt_label": "intake-v2",
-  "prompt_hash": "cb6a767837cf",
+  "request_fingerprint": "ec7d4c1d66ce3e225502045f552bc88b858b99b30cdf0684e37bccf52e08ba6d",
+  "prompt_label": "intake-v3",
+  "prompt_hash": "5ff7c71d75fc",
   "model": "claude-sonnet-5-5",
   "effort": "medium",
   "max_tokens": 2000,
   "max_attempts": 2,
-  "recorded_on": "2026-12-05",
+  "recorded_on": "2026-12-19",
   "attempts": 1,
   "outcome": "succeeded",
   "raw_reply": {
-    "id": "msg_011ChjjAesfwxYhpYPXBd1GY",
+    "id": "msg_011CiCGrxzuzWpZcsRRqDu7i",
     "container": null,
     "content": [
       {
@@ -76,7 +76,27 @@
       },
       {
         "citations": null,
-        "text": "\nreporter_relationship: absent\nloss_date: ",
+        "text": "\nreporter_relationship: ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "My policy number is ZZ3431170.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 7,
+            "file_id": null,
+            "start_block_index": 6,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "self",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": "\nloss_date: ",
         "type": "text"
       },
       {
@@ -350,8 +370,8 @@
       "cache_creation_input_tokens": 0,
       "cache_read_input_tokens": 0,
       "inference_geo": "global",
-      "input_tokens": 2139,
-      "output_tokens": 554,
+      "input_tokens": 2267,
+      "output_tokens": 572,
       "output_tokens_details": {
         "thinking_tokens": 0
       },
