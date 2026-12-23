@@ -88,6 +88,16 @@ class ParsedReply:
     drops: tuple[Drop, ...] = ()
 
 
+@dataclass(frozen=True)
+class _Block:
+    """A cited text block given to a line: `[start, end)` in the joined reply
+    text (a leading or trailing newline left out), and its citation objects."""
+
+    start: int
+    end: int
+    cites: list[JsonObject]
+
+
 @dataclass
 class _Line:
     text: str
@@ -95,7 +105,13 @@ class _Line:
     end: int
     name: FieldName | None = None
     value: str = ""
-    citations: list[JsonObject] = field(default_factory=list)
+    # The cited blocks this line holds, so the parser knows which of its
+    # characters are cited (spec 0011, AC-39), not only their citations.
+    blocks: list[_Block] = field(default_factory=list)
+
+    @property
+    def citations(self) -> list[JsonObject]:
+        return [cite for block in self.blocks for cite in block.cites]
 
 
 def _text_blocks(raw: JsonObject) -> list[tuple[str, list[JsonObject]]]:
@@ -165,7 +181,7 @@ def _attach_citations(
             if line.name is not None and lo < hi and line.start < hi and lo < line.end
         ]
         if len(hits) == 1:
-            hits[0].citations.extend(cites)
+            hits[0].blocks.append(_Block(lo, hi, cites))
         else:
             drops.extend(Drop(None, "ambiguous_block") for _ in cites)
     return drops
@@ -230,12 +246,12 @@ def _choice_value(name: FieldName, value: str) -> str | None:
 
 
 def _valid_spans(
-    name: FieldName, line: _Line, units: Sequence[str], drops: list[Drop]
+    name: FieldName, cites: Sequence[JsonObject], units: Sequence[str], drops: list[Drop]
 ) -> tuple[Span, ...]:
-    """The line's citations that pass `check_citation`, each range once, in
-    order; every one that fails is dropped with its reason."""
+    """The citations that pass `check_citation`, each range once, in order;
+    every one that fails is dropped with its reason."""
     spans: set[Span] = set()
-    for cite in line.citations:
+    for cite in cites:
         checked = check_citation(cite, units)
         if isinstance(checked, str):
             drops.append(Drop(name, checked))
@@ -268,13 +284,60 @@ def _unproven(
     return ParsedField(name, unproven=reason)
 
 
+@dataclass(frozen=True)
+class _CitedState:
+    """A line in the AC-39 shape: its state, the citations of the blocks after
+    the word, and the citations of any block that ends before it."""
+
+    state: EvidenceStatus
+    cites: list[JsonObject]
+    before_word: list[JsonObject]
+
+
+def _cited_state(line: _Line) -> _CitedState | None:
+    """The state of a line that writes one uncited state word, then only cited
+    evidence (spec 0011, AC-39), or None for any other line (AC-40).
+
+    After the colon, the uncited text before the first cited non whitespace
+    character must be exactly one state word, and every non whitespace
+    character after that point must be cited. Whitespace is never cited text,
+    so a whitespace only block counts for neither. The state takes the blocks
+    that overlap the line after the word; `_attach_citations` has already
+    decided which line a block spilling over two lines belongs to.
+    """
+    text = line.text
+    after = text.index(":") + 1
+    cited: set[int] = set()  # line positions of cited non whitespace characters
+    for block in line.blocks:
+        lo, hi = max(block.start - line.start, after), min(block.end - line.start, len(text))
+        cited.update(p for p in range(lo, hi) if not text[p].isspace())
+    if not cited:
+        return None
+    first = min(cited)
+    state = STATE_WORDS.get(text[after:first].strip().casefold())
+    if state is None:
+        return None
+    if any(not text[p].isspace() and p not in cited for p in range(first, len(text))):
+        return None
+    word_end = len(text[:first].rstrip())
+    cites: list[JsonObject] = []
+    before_word: list[JsonObject] = []
+    for block in line.blocks:
+        (cites if block.end - line.start > word_end else before_word).extend(block.cites)
+    return _CitedState(state, cites, before_word)
+
+
 def _state(
-    name: FieldName, state: EvidenceStatus, line: _Line, units: Sequence[str], drops: list[Drop]
+    name: FieldName,
+    state: EvidenceStatus,
+    cites: Sequence[JsonObject],
+    units: Sequence[str],
+    drops: list[Drop],
 ) -> ParsedField:
     """A state answer, kept only with a citation that passes. `conflicting`
     needs its valid citations to cover two or more units. The state word is
     never looked for in the cited text."""
-    spans = _valid_spans(name, line, units, drops)
+    spans = _valid_spans(name, cites, units, drops)
     if not spans or (state is EvidenceStatus.CONFLICTING and len(_covered_units(spans)) < 2):
         return _unproven(name, UnprovenReason.STATE_WITHOUT_CITATION, drops)
     return ParsedField(name, citations=spans, state=state)
@@ -287,8 +350,10 @@ def _field(
     a state word, then a value through the value and citation checks.
 
     Citations on a line that cannot give a value are dropped with a reason
-    naming the case: `repeated_field`, `empty_value` or `absent_value`. A
-    missing line has no citations, so it drops nothing. A value the checks
+    naming the case: `repeated_field`, `empty_value` or `absent_value`, or
+    `before_state_word` for a block that ends before an uncited state word
+    (only whitespace or the field name can be cited there). A missing line has
+    no citations, so it drops nothing. A value the checks
     throw away is stored absent with the reason (`UnprovenReason`); each such
     reason but `repeated_field` is also one field level drop.
     """
@@ -307,11 +372,16 @@ def _field(
         drops.extend(Drop(name, reason) for _ in line.citations)
         return ParsedField(name)
 
-    # The whole value is a state word: `conflicting.` or `conflicting dates`
+    # The whole value is a state word (AC-1), or one uncited state word stands
+    # before only cited evidence (AC-39). `conflicting.` or `conflicting dates`
     # is a value and takes the value checks.
     state = STATE_WORDS.get(line.value.strip().casefold())
     if state is not None:
-        return _state(name, state, line, units, drops)
+        return _state(name, state, line.citations, units, drops)
+    cited_state = _cited_state(line)
+    if cited_state is not None:
+        drops.extend(Drop(name, "before_state_word") for _ in cited_state.before_word)
+        return _state(name, cited_state.state, cited_state.cites, units, drops)
 
     value = _choice_value(name, line.value)
     if value is None:
@@ -320,7 +390,7 @@ def _field(
         # A usable value with nothing to cite it (none given, or an
         # `ambiguous_block` took them): absent, and counted (spec 0006).
         return _unproven(name, UnprovenReason.UNCITED_VALUE, drops)
-    spans = _valid_spans(name, line, units, drops)
+    spans = _valid_spans(name, line.citations, units, drops)
     if not spans:
         return _unproven(name, UnprovenReason.ALL_CITATIONS_DROPPED, drops)
     if mimics_answer(spans, units):

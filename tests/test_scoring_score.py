@@ -307,7 +307,9 @@ def test_the_committed_recordings_score_equal_to_the_committed_baseline(
     """covers: spec 0008 AC-10, spec 0010 AC-36. All 70 dev recordings, the 20
     starter and the 50 hard ones, score with the baseline unchanged, under default
     settings (never the environment), like CI. On intake-v3 (spec 0011 AC-36)
-    the drop totals are pinned here; the exact gate pins which fields."""
+    the drop totals are pinned here; the exact gate pins which fields. The
+    amendment of 2026-12-21 (AC-44) turned the seven `value_not_in_citation`
+    drops into kept states, so only the three repeated fields drop."""
     packets = dev_packets(DEV_COUNT)
     assert _score(packets, command.RECORDINGS) == 0
     out = capsys.readouterr().out
@@ -315,7 +317,7 @@ def test_the_committed_recordings_score_equal_to_the_committed_baseline(
     assert "starter packets (scored 20/20):" in out
     assert "hard packets (scored 50/50):" in out
     assert "baseline: equal" in out
-    assert "drops by reason:\n  repeated_field: 3\n  value_not_in_citation: 7\n" in out
+    assert "drops by reason:\n  repeated_field: 3\nunattributed drops:\n" in out
     committed = read_baseline(command.RECORDINGS)
     assert committed is not None and committed.scoring_version == SCORING_VERSION
 
