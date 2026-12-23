@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from claim_intake.config import MigrateSettings
 from claim_intake.db import migrate
-from claim_intake.db.states import WriteStatus
+from claim_intake.db.states import EvidenceStatus, WriteStatus
 from claim_intake.db.urls import database_name, username, with_database
 
 PYPROJECT = Path(__file__).resolve().parent.parent / "pyproject.toml"
@@ -397,3 +397,104 @@ def test_the_0003_downgrade_refuses_while_a_conflict_row_exists(
         with psycopg.connect(owner_url, autocommit=True) as conn:
             assert _check_values(conn) == [status.value for status in WriteStatus]
             conn.execute(_CONFLICT_ROW, ("conflict",))
+
+
+# --- Spec 0011: the `unproven_reason` column, migration 0004, over stored rows -------
+
+REASON_CHECK = "ck_extracted_field_unproven_reason"
+ONLY_ABSENT_CHECK = "ck_extracted_field_unproven_only_absent"
+
+# One claim with one extracted_field row per evidence status (a found row holds
+# a value, as `ck_extracted_field_found_has_value` demands). Status and field
+# columns only: the reason column is named only where the revision has it.
+_FIELD_ROWS = """
+WITH c AS (INSERT INTO claim (status) VALUES ('pending_review') RETURNING id)
+INSERT INTO extracted_field
+    (claim_id, field_name, proposed_value, value, evidence_status, value_origin, review_status)
+SELECT c.id, s.status,
+       CASE WHEN s.status = 'found' THEN 'v' END,
+       CASE WHEN s.status = 'found' THEN 'v' END,
+       s.status, 'model_proposed', 'pending'
+FROM c, unnest(%s::text[]) AS s(status)
+"""
+
+
+def _field_statuses(conn: psycopg.Connection[tuple[object, ...]]) -> list[tuple[object, ...]]:
+    return conn.execute(
+        "SELECT field_name, evidence_status, value_origin, review_status "
+        "FROM extracted_field ORDER BY field_name"
+    ).fetchall()
+
+
+def _has_reason_column(conn: psycopg.Connection[tuple[object, ...]]) -> bool:
+    row = conn.execute(
+        "SELECT count(*) FROM information_schema.columns "
+        "WHERE table_name = 'extracted_field' AND column_name = 'unproven_reason'"
+    ).fetchone()
+    assert row is not None
+    return row[0] == 1
+
+
+def _reason_checks(conn: psycopg.Connection[tuple[object, ...]]) -> set[str]:
+    rows = conn.execute(
+        "SELECT conname FROM pg_constraint WHERE conname IN (%s, %s)",
+        (REASON_CHECK, ONLY_ABSENT_CHECK),
+    ).fetchall()
+    return {str(name) for (name,) in rows}
+
+
+def test_the_0004_upgrade_keeps_stored_rows_with_no_reason(
+    migrate_settings: MigrateSettings,
+) -> None:
+    # covers: spec 0011 AC-17 (the additive column and both CHECKs over existing rows)
+    statuses = [status.value for status in EvidenceStatus]
+    with _throwaway_database(migrate_settings, "reason_up") as owner_url:
+        config = _alembic_config(owner_url)
+        command.downgrade(config, "0003")
+        with psycopg.connect(owner_url, autocommit=True) as conn:
+            assert not _has_reason_column(conn)
+            conn.execute(_FIELD_ROWS, (statuses,))
+            before = _field_statuses(conn)
+
+        command.upgrade(config, "head")
+        assert _revision(owner_url) == HEAD
+        with psycopg.connect(owner_url, autocommit=True) as conn:
+            assert _field_statuses(conn) == before
+            reasons = conn.execute("SELECT unproven_reason FROM extracted_field").fetchall()
+            assert reasons == [(None,)] * len(statuses)
+            assert _reason_checks(conn) == {REASON_CHECK, ONLY_ABSENT_CHECK}
+            # The new CHECK binds the rows the upgrade kept.
+            with pytest.raises(psycopg.errors.CheckViolation) as caught:
+                conn.execute(
+                    "UPDATE extracted_field SET unproven_reason = 'uncited_value' "
+                    "WHERE evidence_status = 'found'"
+                )
+            assert caught.value.diag.constraint_name == ONLY_ABSENT_CHECK
+
+
+def test_the_0004_downgrade_drops_the_reasons_and_keeps_the_rows(
+    migrate_settings: MigrateSettings,
+) -> None:
+    # covers: spec 0011 AC-17 (the downgrade loses every stored reason, never a row)
+    with _throwaway_database(migrate_settings, "reason_down") as owner_url:
+        config = _alembic_config(owner_url)
+        with psycopg.connect(owner_url, autocommit=True) as conn:
+            conn.execute(_FIELD_ROWS, (["absent", "found"],))
+            conn.execute(
+                "UPDATE extracted_field SET unproven_reason = 'uncited_value' "
+                "WHERE evidence_status = 'absent'"
+            )
+            before = _field_statuses(conn)
+
+        command.downgrade(config, "0003")
+        assert _revision(owner_url) == "0003"
+        with psycopg.connect(owner_url, autocommit=True) as conn:
+            assert not _has_reason_column(conn)
+            assert _reason_checks(conn) == set()
+            assert _field_statuses(conn) == before
+
+        command.upgrade(config, "head")
+        with psycopg.connect(owner_url, autocommit=True) as conn:
+            assert _field_statuses(conn) == before
+            reasons = conn.execute("SELECT unproven_reason FROM extracted_field").fetchall()
+            assert reasons == [(None,), (None,)]

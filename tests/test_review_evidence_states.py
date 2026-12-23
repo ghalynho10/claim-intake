@@ -129,3 +129,24 @@ def test_a_typed_value_on_a_state_row_is_saved_as_a_correction(
         assert row.proposed_value is None
     untouched = rows[FieldName.VEHICLE_MAKE]
     assert (untouched.value, untouched.review_status) == (None, ReviewStatus.APPROVED)
+
+
+def test_a_typed_value_on_the_not_proven_row_is_saved_and_keeps_its_reason(
+    no_graph_client: TestClient, db_session: Session
+) -> None:
+    # covers: spec 0011 AC-16, AC-17 (a reviewer value on an unproven absent row
+    # passes both CHECKs: the row stays absent, so its reason stays legal)
+    claim_id = make_states_claim(db_session)
+    form = page_form(no_graph_client, claim_id)
+    form[f"f_{UNPROVEN_FIELD.value}"] = "Ana Ruiz"
+    response = no_graph_client.post(
+        f"/claims/{claim_id}/approve", data=form, follow_redirects=False
+    )
+    assert response.status_code == 303, response.text
+
+    row = field_rows(db_session, claim_id)[UNPROVEN_FIELD]
+    assert row.value == "Ana Ruiz"
+    assert row.value_origin is ValueOrigin.HUMAN_ENTERED
+    assert row.review_status is ReviewStatus.CORRECTED
+    assert row.evidence_status is EvidenceStatus.ABSENT
+    assert row.unproven_reason is UnprovenReason.UNCITED_VALUE

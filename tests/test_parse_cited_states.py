@@ -148,6 +148,37 @@ ACCEPTED = {
         (Drop(DRIVER, "before_state_word"),),
         head=(f"{DRIVER.value}:", [C0]),
     ),
+    # The state check runs before the choice check, so a choice field in the
+    # new shape is a state, not a refused word (AC-39 holds for every field).
+    "a choice field in the new shape": Shape(
+        POLICE,
+        [" ambiguous ", ("yes", [C0])],
+        ParsedField(POLICE, citations=(Span(0, 1),), state=AMBIGUOUS),
+    ),
+    "a tab between the word and the cited text": Shape(
+        DATE,
+        [" conflicting\t", ("3 May", [C0]), "\t", ("5 May", [C1])],
+        ParsedField(DATE, citations=(Span(0, 1), Span(1, 2)), state=CONFLICTING),
+    ),
+    "an indented line with a space before its colon": Shape(
+        DRIVER,
+        [" ambiguous ", ("J. Smith", [C2])],
+        ParsedField(DRIVER, citations=(Span(2, 3),), state=AMBIGUOUS),
+        head=f"  {DRIVER.value} :",
+    ),
+    "a whitespace only cited block before the word is not the state's": Shape(
+        DATE,
+        [(" ", [C3]), "conflicting ", ("3 May", [C0]), " ", ("5 May", [C1])],
+        ParsedField(DATE, citations=(Span(0, 1), Span(1, 2)), state=CONFLICTING),
+        (Drop(DATE, "before_state_word"),),
+    ),
+    "a cited block from an earlier line that ends at the colon is not the state's": Shape(
+        DRIVER,
+        [" ambiguous ", ("J. Smith", [C2])],
+        ParsedField(DRIVER, citations=(Span(2, 3),), state=AMBIGUOUS),
+        (Drop(DRIVER, "before_state_word"),),
+        head=(f"Here are the fields\n{DRIVER.value}:", [C0]),
+    ),
 }
 
 
@@ -240,6 +271,15 @@ CHECKED = {
         ParsedField(DATE, unproven=UnprovenReason.REPEATED_FIELD),
         (Drop(DATE, "repeated_field"), Drop(DATE, "repeated_field")),
         extra=[ScriptedLine(DATE.value, "5 May")],
+    ),
+    # Today's attach rule decides a spilling block (AC-39): one that runs onto
+    # the next field line overlaps two field lines and loses its citations, so
+    # nothing on this line is cited and the line is an uncited value.
+    "a cited block spilling onto the next field line loses its citations": Shape(
+        DRIVER,
+        [" ambiguous ", (f"J. Smith\n{DATE.value}: absent", [C2])],
+        ParsedField(DRIVER, unproven=UnprovenReason.UNCITED_VALUE),
+        (Drop(None, "ambiguous_block"), Drop(DRIVER, "uncited_value")),
     ),
 }
 
