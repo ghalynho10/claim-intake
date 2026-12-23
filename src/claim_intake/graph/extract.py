@@ -142,8 +142,9 @@ def _log_drops(parsed: ParsedReply) -> None:
 
     A choice value outside its list (`not_allowed_value`) is logged here too,
     since its citations go with it. So is each citation on a repeated, empty or
-    `absent` field line, and each field level reason of spec 0011
-    (`state_without_citation`, `all_citations_dropped`,
+    `absent` field line, each citation on a block that ends before an uncited
+    state word (`before_state_word`, spec 0011 AC-39), and each field level
+    reason of spec 0011 (`state_without_citation`, `all_citations_dropped`,
     `cited_line_mimics_answer`, `value_not_in_citation`). A block that
     overlaps no single field line (`ambiguous_block`) has no field to name.
     Field name and reason only, never a value or text.
