@@ -20,6 +20,8 @@ A field reject is a `reject_<name>` tick box (value `1`) on found rows only, ins
 
 `errors.py` is the one place review errors become HTML. They share no base class with the `/api` errors, so the two handler sets cannot clash. Error pages carry fixed text only.
 
+A field stored absent after the model's answer was dropped (`unproven_reason` set) shows the badge words in `UNPROVEN_TEXT` ("Not proven: ...") in the `b-unproven` class, in place of "Not in the document" (`evidence_text` and `evidence_class` in `pages.py`, spec 0011). A conflicting, ambiguous or unreadable field shows its own words with its cited lines. Never print the reason word or any claim text on the page.
+
 Claim text is untrusted. Keep autoescape on for every template, never use `|safe`, and add no inline script. Write every status as words, never as a colour alone.
 
 Keep the focus outline at 3:1 or more against the white page; `tests/test_review_css.py` pins the ratio.

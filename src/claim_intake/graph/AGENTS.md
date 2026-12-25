@@ -16,6 +16,8 @@ Route a successful claim to `review` and every other terminal state to the graph
 
 The database is the source of truth, not the checkpoint. Resume only after the approval or reject has committed, and let the save read the decision by claim id; the graph never decides anything.
 
+`extraction.finished` logs counts only, under the keys in `FINISHED_KEYS` (`found`, `absent_plain`, `unreadable`, `conflicting`, `ambiguous`, `unproven`); `absent` was renamed `absent_plain`, so a reader of the old key fails loudly. `citation.dropped` logs a field name and a reason, never a value.
+
 `save_approved` writes only for an `approved` claim with a `pending` decision at the claim's current version, locks the claim row and then the decision row (`lock_claim_and_decision`, `FOR NO KEY UPDATE` so inserts that reference the claim never wait), and copies the decision's stored payload and hash, never the field rows. A write that can never succeed (`IdempotencyConflict` or `RecordAlreadyExists`) rolls back, then marks the decision `conflict` in its own transaction and returns `CONFLICT`; any other claims system or database error returns `FAILED`. It never raises for a write error, so the `save` node never raises either. A second call after a committed save is an `ALREADY_SAVED` no op.
 
 `GraphDeps` is built in the app lifespan. Graph paths use real Postgres in integration tests and `FakeModelClient` for free deterministic replies.
