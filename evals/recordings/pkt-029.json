@@ -1,17 +1,17 @@
 {
   "packet_id": "pkt-029",
-  "request_fingerprint": "25b3c551bca9fa77a93cb80ed5207154d0507ff185a2b263c09b918a74f261f9",
-  "prompt_label": "intake-v2",
-  "prompt_hash": "cb6a767837cf",
+  "request_fingerprint": "963f7c4fe62d0bdd7cfd4642601a39a3806d8dc8e14bd4a967621ea0e2687b74",
+  "prompt_label": "intake-v3",
+  "prompt_hash": "5ff7c71d75fc",
   "model": "claude-sonnet-5-5",
   "effort": "medium",
   "max_tokens": 2000,
   "max_attempts": 2,
-  "recorded_on": "2026-12-17",
+  "recorded_on": "2026-12-19",
   "attempts": 1,
   "outcome": "succeeded",
   "raw_reply": {
-    "id": "msg_011Ci7o8gxBUNkYTDvkvrZMP",
+    "id": "msg_011CiCGvt3NNSUCasxrMKRbu",
     "container": null,
     "content": [
       {
@@ -49,9 +49,18 @@
             "file_id": null,
             "start_block_index": 0,
             "type": "content_block_location"
+          },
+          {
+            "cited_text": "Keiko Kapoor",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 22,
+            "file_id": null,
+            "start_block_index": 21,
+            "type": "content_block_location"
           }
         ],
-        "text": "Keiko Kapoor",
+        "text": "conflicting",
         "type": "text"
       },
       {
@@ -89,9 +98,18 @@
             "file_id": null,
             "start_block_index": 8,
             "type": "content_block_location"
+          },
+          {
+            "cited_text": "Another record  lists the loss date as 2026-04-18.",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 20,
+            "file_id": null,
+            "start_block_index": 19,
+            "type": "content_block_location"
           }
         ],
-        "text": "April 21, 2026",
+        "text": "conflicting",
         "type": "text"
       },
       {
@@ -330,7 +348,7 @@
       "cache_creation_input_tokens": 0,
       "cache_read_input_tokens": 0,
       "inference_geo": "global",
-      "input_tokens": 2199,
+      "input_tokens": 2327,
       "output_tokens": 541,
       "output_tokens_details": {
         "thinking_tokens": 0

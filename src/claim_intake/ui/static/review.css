@@ -117,6 +117,10 @@
   --badge-conflicting-bg: #FBEAEA;
   --badge-ambiguous: #8F1F5C;
   --badge-ambiguous-bg: #FAEAF2;
+  /* Spec 0011: a field whose answer was dropped ("Not proven"). Its own pair,
+     so it never reads as "Not in the document". */
+  --badge-unproven: #0B5E6B;
+  --badge-unproven-bg: #E0F2F4;
   --badge-waiting: #7A4300;
   --badge-waiting-bg: #FCEFD6;
   --badge-extracting: #3E4C61;
@@ -273,6 +277,7 @@ h1[tabindex="-1"] { width: fit-content; }
 .b-unreadable { --b: var(--badge-unreadable); --b-bg: var(--badge-unreadable-bg); }
 .b-conflicting { --b: var(--badge-conflicting); --b-bg: var(--badge-conflicting-bg); }
 .b-ambiguous { --b: var(--badge-ambiguous); --b-bg: var(--badge-ambiguous-bg); }
+.b-unproven { --b: var(--badge-unproven); --b-bg: var(--badge-unproven-bg); }
 .b-waiting { --b: var(--badge-waiting); --b-bg: var(--badge-waiting-bg); }
 .b-extracting { --b: var(--badge-extracting); --b-bg: var(--badge-extracting-bg); }
 .b-unsaved { --b: var(--badge-unsaved); --b-bg: var(--badge-unsaved-bg); }

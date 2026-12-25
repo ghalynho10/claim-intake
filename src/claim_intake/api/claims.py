@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from claim_intake.api.deps import GraphDep, SessionsDep, SettingsDep
 from claim_intake.api.errors import DocumentTooLong, EmptyDocument, ExtractionUnavailable
 from claim_intake.db.claims import ClaimView, create_claim, fail_if_extracting, read_claim
-from claim_intake.db.states import ClaimStatus, DocumentKind, EvidenceStatus
+from claim_intake.db.states import ClaimStatus, DocumentKind, EvidenceStatus, UnprovenReason
 from claim_intake.fields import FieldName
 from claim_intake.graph.flow import thread_config
 from claim_intake.logging import claim_id_var, log_event
@@ -51,9 +51,13 @@ class CitationOut(BaseModel):
 
 
 class FieldOut(BaseModel):
+    """One stored field. `unproven_reason` names why the model's answer was
+    dropped (spec 0011); null on a found row and on a plain absent row."""
+
     name: FieldName
     evidence_status: EvidenceStatus
     value: str | None
+    unproven_reason: UnprovenReason | None
     citations: list[CitationOut]
 
 
@@ -74,6 +78,7 @@ def _to_out(view: ClaimView) -> ClaimOut:
                 name=f.name,
                 evidence_status=f.evidence_status,
                 value=f.value,
+                unproven_reason=f.unproven_reason,
                 citations=[
                     CitationOut(
                         document_id=c.document_id,

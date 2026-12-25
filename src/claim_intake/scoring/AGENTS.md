@@ -24,6 +24,8 @@ The gate is exact: any change in a label or count fails, up or down. Change `SCO
 
 A key the document leaves unsettled (`conflicting`, `ambiguous`, `unreadable`, spec 0010) is labelled `withheld` (no value at the end) or `asserted` (a value), and both stay out of the accuracy rate's numerator and denominator. The report splits starter and hard packets by `Packet.tags` (empty means starter) and adds one row per tag.
 
+Spec 0011 adds two labels, `wrong_state` (another state than the key's own, outside the accuracy rate) and `false_state` (a state on a found or absent key, an error inside the rate). A right state on an unsettled key is the `correct` label counted as `state_correct`, outside the accuracy rate, so the state rate is `state_correct` over `state_correct`, `wrong_state`, `withheld` and `asserted`. `SCORING_VERSION` is 4.
+
 A count added to `FieldCounts` takes a default of 0, so an older baseline still loads and compares.
 
 `value_not_in_citation` stays out of `CITATION_REASONS`: its citations passed, so a field with that drop is never counted as `absent_all_citations_dropped`.

@@ -1,17 +1,17 @@
 {
   "packet_id": "pkt-003",
-  "request_fingerprint": "c09e10ebcaf7c70b10180d30b10eacdf3aa42f36effcc438efdba2728c130f00",
-  "prompt_label": "intake-v2",
-  "prompt_hash": "cb6a767837cf",
+  "request_fingerprint": "ab53d8281973e3632e9920f72c407a9222557d780d6a482aa5c9aab73d25e095",
+  "prompt_label": "intake-v3",
+  "prompt_hash": "5ff7c71d75fc",
   "model": "claude-sonnet-5-5",
   "effort": "medium",
   "max_tokens": 2000,
   "max_attempts": 2,
-  "recorded_on": "2026-12-05",
+  "recorded_on": "2026-12-19",
   "attempts": 1,
   "outcome": "succeeded",
   "raw_reply": {
-    "id": "msg_011Chjj8VxbJoR7aHEswyPJY",
+    "id": "msg_011CiCGpYq3u6JPYJZiC2WHC",
     "container": null,
     "content": [
       {
@@ -335,7 +335,7 @@
       "cache_creation_input_tokens": 0,
       "cache_read_input_tokens": 0,
       "inference_geo": "global",
-      "input_tokens": 2108,
+      "input_tokens": 2236,
       "output_tokens": 536,
       "output_tokens_details": {
         "thinking_tokens": 0

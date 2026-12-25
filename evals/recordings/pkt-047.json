@@ -1,17 +1,17 @@
 {
   "packet_id": "pkt-047",
-  "request_fingerprint": "7af1cbc64e43d608813054fa13125179cb0145478114be85fdffe18de4314909",
-  "prompt_label": "intake-v2",
-  "prompt_hash": "cb6a767837cf",
+  "request_fingerprint": "0057a5914170a840853e46203344030acab2bdd4faec07acccbeb3cbc759bb49",
+  "prompt_label": "intake-v3",
+  "prompt_hash": "5ff7c71d75fc",
   "model": "claude-sonnet-5-5",
   "effort": "medium",
   "max_tokens": 2000,
   "max_attempts": 2,
-  "recorded_on": "2026-12-17",
+  "recorded_on": "2026-12-19",
   "attempts": 1,
   "outcome": "succeeded",
   "raw_reply": {
-    "id": "msg_011Ci7oCetmeqgt7TknJo5Jb",
+    "id": "msg_011CiCH1JY8J6LNTJEvpMwk1",
     "container": null,
     "content": [
       {
@@ -42,12 +42,12 @@
       {
         "citations": [
           {
-            "cited_text": "From: Anton Brandt <zq9879@example.com>",
+            "cited_text": "Anton Brandt",
             "document_index": 0,
             "document_title": null,
-            "end_block_index": 1,
+            "end_block_index": 21,
             "file_id": null,
-            "start_block_index": 0,
+            "start_block_index": 20,
             "type": "content_block_location"
           }
         ],
@@ -335,7 +335,7 @@
       "cache_creation_input_tokens": 0,
       "cache_read_input_tokens": 0,
       "inference_geo": "global",
-      "input_tokens": 2185,
+      "input_tokens": 2313,
       "output_tokens": 542,
       "output_tokens_details": {
         "thinking_tokens": 0

@@ -19,8 +19,11 @@ from claim_intake.db.models import (
     EvidenceUnit,
     ExtractedField,
 )
-from claim_intake.db.states import ClaimStatus, DocumentKind, WriteStatus
+from claim_intake.db.states import ClaimStatus, DocumentKind, EvidenceStatus, WriteStatus
 from claim_intake.fields import FieldName
+from claim_intake.graph.extract import to_results
+from claim_intake.llm.fake import Cite, ScriptedLine, scripted_reply, state_line
+from claim_intake.llm.parse import parse_reply
 from page_parser import Page
 
 UNITS = [
@@ -62,6 +65,51 @@ def make_pending_claim(
         for name in FieldName
     ]
     save_fields(session, claim_id, document_id, results, len(units))
+    session.flush()
+    return claim_id
+
+
+# Spec 0011: a claim whose fields come from a fake reply through the real
+# parser, so its rows are what intake stores for a state or a dropped answer.
+STATE_ROWS: dict[FieldName, EvidenceStatus] = {
+    FieldName.LOSS_DATE: EvidenceStatus.CONFLICTING,
+    FieldName.VEHICLE_MAKE: EvidenceStatus.UNREADABLE,
+    FieldName.POLICE_REPORT_FILED: EvidenceStatus.AMBIGUOUS,
+}
+# The units each state row cites, 0 based.
+STATE_UNITS: dict[FieldName, tuple[int, ...]] = {
+    FieldName.LOSS_DATE: (1, 2),
+    FieldName.VEHICLE_MAKE: (3,),
+    FieldName.POLICE_REPORT_FILED: (3,),
+}
+# A value the model gave with no citation: stored absent, not proven.
+UNPROVEN_FIELD = FieldName.DRIVER_NAME
+
+
+def make_states_claim(session: Session) -> uuid.UUID:
+    """A `pending_review` claim with two found fields, the three states, one
+    not proven field and the rest plain absent, parsed from a fake reply."""
+    found = {FieldName.POLICY_NUMBER: ("P-100", 0), FieldName.REPORTER_NAME: ("Ana Ruiz", 1)}
+    lines: list[ScriptedLine] = []
+    for name in FieldName:
+        if name in found:
+            value, unit = found[name]
+            lines.append(ScriptedLine(name.value, value, [Cite(unit, unit + 1, UNITS[unit])]))
+        elif name in STATE_ROWS:
+            cites = [Cite(u, u + 1, UNITS[u]) for u in STATE_UNITS[name]]
+            lines.append(state_line(name.value, STATE_ROWS[name], cites))
+        elif name is UNPROVEN_FIELD:
+            lines.append(ScriptedLine(name.value, "Ana Ruiz"))
+        else:
+            lines.append(ScriptedLine(name.value, None))
+    parsed = parse_reply(scripted_reply(lines).raw, UNITS)
+    claim_id = create_claim(
+        session, kind=DocumentKind.EMAIL, text="\n".join(UNITS), source_ref=None, units=UNITS
+    )
+    document_id = session.execute(
+        select(Document.id).where(Document.claim_id == claim_id)
+    ).scalar_one()
+    save_fields(session, claim_id, document_id, to_results(parsed), len(UNITS))
     session.flush()
     return claim_id
 

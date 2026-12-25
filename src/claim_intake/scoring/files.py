@@ -77,15 +77,21 @@ class FieldCounts(_Frozen):
     """One field's counts over the scored packets.
 
     The three unsettled key counts default to 0 so a version 2 baseline, written
-    before they existed, still loads and compares (spec 0010).
+    before they existed, still loads and compares (spec 0010); so do the three
+    state counts of spec 0011. `correct` counts found and absent keys only, the
+    ones the accuracy rate reads; `state_correct` is `correct` on an unsettled
+    key (the key's own state), outside the rate.
     """
 
     correct: Count
     wrong_value: Count
     missed: Count
     false_find: Count
+    false_state: Count = 0
     withheld: Count = 0
     asserted: Count = 0
+    state_correct: Count = 0
+    wrong_state: Count = 0
     found_with_valid_citation: Count
     absent_all_citations_dropped: Count
     withheld_after_drop: Count = 0

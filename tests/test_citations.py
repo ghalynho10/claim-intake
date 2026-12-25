@@ -27,6 +27,7 @@ from claim_intake.db.states import (
     DocumentKind,
     EvidenceStatus,
     ReviewStatus,
+    UnprovenReason,
     ValueOrigin,
 )
 from claim_intake.fields import FieldName
@@ -69,9 +70,10 @@ MAKE = FieldName.VEHICLE_MAKE
     ],
 )
 def test_a_failed_check_drops_the_citation_with_its_reason(cite: Cite, reason: str) -> None:
+    # covers: spec 0011 AC-11 (every citation failed: not proven, one field drop)
     field, drops = _one(MAKE, "Kia", cite)
-    assert field == ParsedField(MAKE)
-    assert drops == (Drop(MAKE, reason),)
+    assert field == ParsedField(MAKE, unproven=UnprovenReason.ALL_CITATIONS_DROPPED)
+    assert drops == (Drop(MAKE, reason), Drop(MAKE, "all_citations_dropped"))
 
 
 def test_checks_run_in_spec_order() -> None:
@@ -163,8 +165,9 @@ def test_choice_values_are_lowercased_and_others_kept_as_written(
     ],
 )
 def test_a_choice_value_outside_its_list_is_absent(name: FieldName, written: str) -> None:
+    # covers: spec 0011 AC-10
     field, drops = _one(name, written, Cite(3, 4, UNITS[3]))
-    assert field == ParsedField(name)
+    assert field == ParsedField(name, unproven=UnprovenReason.NOT_ALLOWED_VALUE)
     assert drops == (Drop(name, "not_allowed_value"),)
 
 
@@ -382,6 +385,7 @@ def test_each_drop_logs_one_event_with_field_and_reason_and_no_text(
     assert [r.event_data for r in dropped] == [
         {"field": "reporter_relationship", "reason": "not_allowed_value"},
         *({"field": "vehicle_make", "reason": "wrong_document"} for _ in moved),
+        {"field": "vehicle_make", "reason": "all_citations_dropped"},
     ]
     formatter = JsonFormatter()
     for record in dropped:

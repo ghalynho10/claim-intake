@@ -17,6 +17,7 @@ from claim_intake.generator.models import Packet
 from claim_intake.generator.pipeline import DEV_COUNT, build_packet
 from claim_intake.llm.client import JsonObject
 from claim_intake.llm.fake import Cite, ScriptedLine, make_reply, reply_content
+from claim_intake.llm.prompt import PROMPT_LABEL
 from claim_intake.scoring import __main__ as command
 from claim_intake.scoring.files import FieldCounts, read_baseline, write_recording
 from claim_intake.scoring.match import Label
@@ -90,12 +91,13 @@ def test_three_perfect_recordings_score_and_match_their_baseline(
     assert _score(packets, tmp_path) == 0
 
     out = capsys.readouterr().out
-    assert f"scoring version {SCORING_VERSION} · prompt intake-v2" in out
+    assert f"scoring version {SCORING_VERSION} · prompt {PROMPT_LABEL}" in out
     assert "scored 3/3, failed 0" in out
     assert "baseline: equal" in out
     row = next(line for line in out.splitlines() if line.startswith("loss_date "))
-    # correct, wrong_value, missed, false_find, withheld, asserted, accuracy
-    assert row.split()[1:8] == ["3", "0", "0", "0", "0", "0", "3/3"]
+    # correct, wrong_value, missed, false_find, false_state, withheld, asserted,
+    # state_correct, wrong_state, accuracy
+    assert row.split()[1:11] == ["3", "0", "0", "0", "0", "0", "0", "0", "0", "3/3"]
     baseline = read_baseline(tmp_path)
     assert baseline is not None
     assert baseline.field_counts[F.LOSS_DATE].correct == 3
@@ -197,7 +199,8 @@ def test_citation_integrity_lands_in_the_right_columns() -> None:
 
     assert at(F.VEHICLE_MAKE).drops == {"uncited_value": 1}
     assert (at(F.VEHICLE_MAKE).missed, at(F.VEHICLE_MAKE).absent_all_citations_dropped) == (1, 0)
-    assert at(F.DRIVER_NAME).drops == {"text_mismatch": 1}
+    # Spec 0011, AC-11: every citation failed, so one field drop says so too.
+    assert at(F.DRIVER_NAME).drops == {"all_citations_dropped": 1, "text_mismatch": 1}
     assert (at(F.DRIVER_NAME).missed, at(F.DRIVER_NAME).absent_all_citations_dropped) == (1, 1)
     assert at(F.INJURIES_REPORTED).drops == {"not_allowed_value": 1}
     assert at(F.INJURIES_REPORTED).absent_all_citations_dropped == 0
@@ -303,8 +306,10 @@ def test_the_committed_recordings_score_equal_to_the_committed_baseline(
 ) -> None:
     """covers: spec 0008 AC-10, spec 0010 AC-36. All 70 dev recordings, the 20
     starter and the 50 hard ones, score with the baseline unchanged, under default
-    settings (never the environment), like CI. The one `value_not_in_citation`
-    drop is a hard packet's recorded reply; the exact gate pins which one."""
+    settings (never the environment), like CI. On intake-v3 (spec 0011 AC-36)
+    the drop totals are pinned here; the exact gate pins which fields. The
+    amendment of 2026-12-21 (AC-44) turned the seven `value_not_in_citation`
+    drops into kept states, so only the three repeated fields drop."""
     packets = dev_packets(DEV_COUNT)
     assert _score(packets, command.RECORDINGS) == 0
     out = capsys.readouterr().out
@@ -312,15 +317,16 @@ def test_the_committed_recordings_score_equal_to_the_committed_baseline(
     assert "starter packets (scored 20/20):" in out
     assert "hard packets (scored 50/50):" in out
     assert "baseline: equal" in out
-    assert "  value_not_in_citation: 1\n" in out
+    assert "drops by reason:\n  repeated_field: 3\nunattributed drops:\n" in out
     committed = read_baseline(command.RECORDINGS)
     assert committed is not None and committed.scoring_version == SCORING_VERSION
 
 
-def test_the_scoring_version_marks_the_spec_0010_unsettled_labels() -> None:
-    """covers: spec 0010 AC-31. Version 2 was spec 0008's counting rule; version 3
-    adds `withheld` and `asserted`, so reports across the change never compare equal."""
-    assert SCORING_VERSION == 3
+def test_the_scoring_version_marks_the_spec_0011_state_labels() -> None:
+    """covers: spec 0011 AC-38 (and spec 0010 AC-31 before it). Version 3 added
+    `withheld` and `asserted`; version 4 scores parsed states, so reports across
+    the change never compare equal."""
+    assert SCORING_VERSION == 4
 
 
 def test_a_version_2_baseline_still_loads_and_differs_only_in_its_version(
@@ -357,7 +363,10 @@ def test_the_report_shows_drops_by_reason_and_unattributed(
     write_recording(tmp_path, recording(packet, settings, raw=_integrity_reply(packet)))
     _score([packet], tmp_path, update=True)
     out = capsys.readouterr().out
-    assert "drops by reason:\n  not_allowed_value: 1\n  text_mismatch: 1\n  uncited_value: 3" in out
+    assert (
+        "drops by reason:\n  all_citations_dropped: 1\n  not_allowed_value: 1\n"
+        "  text_mismatch: 1\n  uncited_value: 3"
+    ) in out
     assert "unattributed drops:\n  ambiguous_block: 1" in out
     assert "  pkt-001  vehicle_make  missed" in out
     assert out.splitlines()[3] == "starter packets (scored 1/1):"
@@ -774,8 +783,9 @@ def test_unsettled_labels_are_outside_the_accuracy_rate(
     assert _score(packets, tmp_path, update=True) == 0
     out = capsys.readouterr().out
     row = next(line for line in out.splitlines() if line.startswith("loss_date "))
-    # correct, wrong_value, missed, false_find, withheld, asserted, accuracy
-    assert row.split()[1:8] == ["2", "0", "0", "0", "0", "1", "2/2"]
+    # correct, wrong_value, missed, false_find, false_state, withheld, asserted,
+    # state_correct, wrong_state, accuracy
+    assert row.split()[1:11] == ["2", "0", "0", "0", "0", "0", "1", "0", "0", "2/2"]
 
 
 def test_a_value_the_parser_dropped_counts_as_withheld_after_drop() -> None:

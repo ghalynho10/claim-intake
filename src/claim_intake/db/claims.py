@@ -25,6 +25,7 @@ from claim_intake.db.states import (
     EvidenceStatus,
     ReviewStatus,
     RunOutcome,
+    UnprovenReason,
     ValueOrigin,
 )
 from claim_intake.fields import FieldName
@@ -40,11 +41,16 @@ class ClaimNotExtracting(Exception):
 
 @dataclass(frozen=True)
 class FieldResult:
-    """What to store for one field: a value with its unit ranges, or nothing."""
+    """What to store for one field: a value with its unit ranges, a state
+    (`conflicting`, `ambiguous`, `unreadable`) with the unit ranges that show
+    it, or nothing (spec 0011). `unproven` names why a value the model gave was
+    dropped; it is stored only on an absent row."""
 
     name: FieldName
     value: str | None
     spans: Sequence[tuple[int, int]]
+    unproven: UnprovenReason | None = None
+    state: EvidenceStatus | None = None
 
     @property
     def found(self) -> bool:
@@ -80,6 +86,7 @@ class FieldView:
     citations: list[CitationView]
     proposed_value: str | None
     review_status: ReviewStatus
+    unproven_reason: UnprovenReason | None = None
 
 
 @dataclass(frozen=True)
@@ -158,6 +165,23 @@ def load_extraction_input(session: Session, claim_id: uuid.UUID) -> ExtractionIn
     return ExtractionInput(claim.status, claim.version, document.id, list(units))
 
 
+def _evidence_status(result: FieldResult) -> EvidenceStatus:
+    """The status to store, refusing a result that breaks spec 0011's key
+    invariants: at most one of value, state and reason, and a state always
+    with a citation."""
+    if result.state is not None:
+        if result.state in (EvidenceStatus.FOUND, EvidenceStatus.ABSENT):
+            raise ValueError("a state is conflicting, ambiguous or unreadable")
+        if result.value is not None or result.unproven is not None or not result.spans:
+            raise ValueError("a state field has citations and no value or unproven reason")
+        return result.state
+    if result.found:
+        if result.unproven is not None:
+            raise ValueError("a found field carries no unproven reason")
+        return EvidenceStatus.FOUND
+    return EvidenceStatus.ABSENT
+
+
 def save_fields(
     session: Session,
     claim_id: uuid.UUID,
@@ -167,6 +191,9 @@ def save_fields(
 ) -> None:
     """Write the 19 fields and their citations, and move the claim to review.
 
+    A found field and a state field get citation rows; a state row is stored
+    like an absent one otherwise (no value, `model_proposed`, `pending`). An
+    absent row gets none, and carries the unproven reason when there is one.
     The citation's end within the document and its document belonging to this
     claim are checked here, because the database checks only the start. A
     claim no longer `extracting` raises `ClaimNotExtracting`, so it never
@@ -176,19 +203,21 @@ def save_fields(
     if sorted(names) != sorted(FieldName) or len(names) != len(FieldName):
         raise ValueError("save_fields needs exactly one result per field")
     for result in results:
-        found = result.found
+        status = _evidence_status(result)
+        found = status is EvidenceStatus.FOUND
         row = ExtractedField(
             claim_id=claim_id,
             field_name=result.name.value,
             proposed_value=result.value if found else None,
             value=result.value if found else None,
-            evidence_status=EvidenceStatus.FOUND if found else EvidenceStatus.ABSENT,
+            evidence_status=status,
             value_origin=ValueOrigin.MODEL_PROPOSED,
             review_status=ReviewStatus.PENDING,
+            unproven_reason=result.unproven if status is EvidenceStatus.ABSENT else None,
         )
         session.add(row)
         session.flush()
-        if not found:
+        if status is EvidenceStatus.ABSENT:
             continue
         for start, end in sorted(set(result.spans)):
             if not 0 <= start < end <= unit_count:
@@ -294,6 +323,7 @@ def read_claim(session: Session, claim_id: uuid.UUID) -> ClaimView:
                 views,
                 proposed_value=row.proposed_value,
                 review_status=row.review_status,
+                unproven_reason=row.unproven_reason,
             )
         )
     return ClaimView(claim.id, claim.status, claim.version, fields)

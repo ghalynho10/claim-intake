@@ -120,6 +120,25 @@ EVIDENCE_TEXT: dict[EvidenceStatus, str] = {
     EvidenceStatus.CONFLICTING: "The document gives conflicting values",
     EvidenceStatus.AMBIGUOUS: "The document is ambiguous",
 }
+# Spec 0011, AC-20 and AC-21: one sentence for every unproven reason, in place
+# of "Not in the document", so a blank the model tried to fill reads apart.
+UNPROVEN_TEXT = "Not proven: the model's answer could not be verified in the document"
+
+
+def evidence_text(field: FieldView) -> str:
+    """The evidence badge's words: the unproven sentence when the model's
+    answer was dropped, else the status's own words."""
+    if field.unproven_reason is not None:
+        return UNPROVEN_TEXT
+    return EVIDENCE_TEXT[field.evidence_status]
+
+
+def evidence_class(field: FieldView) -> str:
+    """The evidence badge's colour class, paired with `evidence_text`."""
+    if field.unproven_reason is not None:
+        return "b-unproven"
+    return f"b-{field.evidence_status.value}"
+
 
 # The queue's "Need attention" words for every status but `pending_review`,
 # whose words are a field count.
@@ -563,8 +582,8 @@ def _field_row(
         is_select=field.name in CHOICE_VALUES,
         options=_options(field.name, value, field.evidence_status is EvidenceStatus.FOUND),
         evidence_id=evidence_id,
-        evidence_text=EVIDENCE_TEXT[field.evidence_status],
-        evidence_class=f"b-{field.evidence_status.value}",
+        evidence_text=evidence_text(field),
+        evidence_class=evidence_class(field),
         close_look=close_look,
         has_close_look=bool(close_look),
         check_id=check_id,

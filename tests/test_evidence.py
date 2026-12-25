@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from claim_intake.db.models import Citation, ExtractedField
-from claim_intake.db.states import EvidenceStatus, ReviewStatus, ValueOrigin
+from claim_intake.db.states import EvidenceStatus, ReviewStatus, UnprovenReason, ValueOrigin
 from claim_intake.fields import CHOICE_VALUES, CLOSE_LOOK_FIELDS, FieldName
 from claim_intake.llm.fake import Cite, ScriptedLine, scripted_reply
 from claim_intake.llm.parse import Drop, ParsedField, Span, parse_reply, value_in_citation
@@ -96,14 +96,15 @@ def test_a_plain_substring_matches_inside_a_longer_word() -> None:
 
 
 def test_a_text_value_its_citation_does_not_contain_is_absent_with_one_drop() -> None:
+    # covers: spec 0011 AC-9
     field, drops = _one(MAKE, "Honda", _cite(1, 2))
-    assert field == ParsedField(MAKE)
+    assert field == ParsedField(MAKE, unproven=UnprovenReason.VALUE_NOT_IN_CITATION)
     assert drops == (Drop(MAKE, "value_not_in_citation"),)
 
 
 def test_two_valid_citations_that_both_miss_record_one_drop() -> None:
     field, drops = _one(MAKE, "Honda", _cite(0, 1), _cite(3, 4))
-    assert field == ParsedField(MAKE)
+    assert field == ParsedField(MAKE, unproven=UnprovenReason.VALUE_NOT_IN_CITATION)
     assert drops == (Drop(MAKE, "value_not_in_citation"),)
 
 
@@ -123,14 +124,14 @@ def test_only_valid_citations_are_searched() -> None:
     """A citation that fails its own check does not lend its text to the value."""
     bad = Cite(1, 2, "not what the unit says")
     field, drops = _one(MAKE, "Kia", bad, _cite(0, 1))
-    assert field == ParsedField(MAKE)
+    assert field == ParsedField(MAKE, unproven=UnprovenReason.VALUE_NOT_IN_CITATION)
     assert drops == (Drop(MAKE, "text_mismatch"), Drop(MAKE, "value_not_in_citation"))
 
 
 def test_a_failed_citation_check_alone_records_no_containment_drop() -> None:
     field, drops = _one(MAKE, "Honda", Cite(1, 2, "wrong"))
-    assert field == ParsedField(MAKE)
-    assert drops == (Drop(MAKE, "text_mismatch"),)
+    assert field == ParsedField(MAKE, unproven=UnprovenReason.ALL_CITATIONS_DROPPED)
+    assert drops == (Drop(MAKE, "text_mismatch"), Drop(MAKE, "all_citations_dropped"))
 
 
 @pytest.mark.parametrize("name", list(CHOICE_VALUES))

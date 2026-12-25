@@ -43,7 +43,14 @@ class GraphDeps:
 
 def to_results(parsed: ParsedReply) -> list[FieldResult]:
     return [
-        FieldResult(f.name, f.value, [(s.start, s.end) for s in f.citations]) for f in parsed.fields
+        FieldResult(
+            f.name,
+            f.value,
+            [(s.start, s.end) for s in f.citations],
+            unproven=f.unproven,
+            state=f.state,
+        )
+        for f in parsed.fields
     ]
 
 
@@ -107,13 +114,40 @@ def _record_attempt(
     )
 
 
+# The keys of `extraction.finished` (spec 0011, AC-25), in order. `absent` was
+# renamed `absent_plain`, so a reader of the old key fails loudly.
+FINISHED_KEYS = ("found", "absent_plain", "unreadable", "conflicting", "ambiguous", "unproven")
+
+
+def field_counts(parsed: ParsedReply | None) -> dict[str, int]:
+    """How the attempt's 19 fields ended, by `FINISHED_KEYS`; all 0 with no
+    accepted attempt. Counts only, never a value or claim text."""
+    counts = dict.fromkeys(FINISHED_KEYS, 0)
+    if parsed is None:
+        return counts
+    for f in parsed.fields:
+        if f.found:
+            counts["found"] += 1
+        elif f.state is not None:
+            counts[f.state.value] += 1
+        elif f.unproven is not None:
+            counts["unproven"] += 1
+        else:
+            counts["absent_plain"] += 1
+    return counts
+
+
 def _log_drops(parsed: ParsedReply) -> None:
     """One `citation.dropped` event per citation or value the checks threw away.
 
     A choice value outside its list (`not_allowed_value`) is logged here too,
     since its citations go with it. So is each citation on a repeated, empty or
-    `absent` field line. A block that overlaps no single field line
-    (`ambiguous_block`) has no field to name.
+    `absent` field line, each citation on a block that ends before an uncited
+    state word (`before_state_word`, spec 0011 AC-39), and each field level
+    reason of spec 0011 (`state_without_citation`, `all_citations_dropped`,
+    `cited_line_mimics_answer`, `value_not_in_citation`). A block that
+    overlaps no single field line (`ambiguous_block`) has no field to name.
+    Field name and reason only, never a value or text.
     """
     for drop in parsed.drops:
         log_event(
@@ -128,7 +162,7 @@ def _fail(deps: GraphDeps, claim_id: uuid.UUID) -> None:
     """Transaction 3 on failure: the claim to `failed`, no field rows."""
     with deps.sessions.begin() as session:
         fail_if_extracting(session, claim_id)
-    log_event(logger, "extraction.finished", status=ClaimStatus.FAILED.value, found=0, absent=0)
+    log_event(logger, "extraction.finished", status=ClaimStatus.FAILED.value, **field_counts(None))
 
 
 def _elapsed_ms(started: float) -> int:
@@ -184,13 +218,11 @@ def run_extraction(deps: GraphDeps, claim_id: uuid.UUID) -> None:
             save_fields(
                 session, claim_id, source.document_id, to_results(parsed), len(source.units)
             )
-        found = sum(1 for f in parsed.fields if f.found)
         log_event(
             logger,
             "extraction.finished",
             status=ClaimStatus.PENDING_REVIEW.value,
-            found=found,
-            absent=len(parsed.fields) - found,
+            **field_counts(parsed),
         )
         return
 

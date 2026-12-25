@@ -131,11 +131,15 @@ def test_uncited_value_is_absent_and_dropped_as_uncited() -> None:
 
 
 def test_a_cited_value_whose_citations_all_fail_is_not_uncited() -> None:
-    """The citation reasons already say what happened; no second drop."""
+    """Each citation's own reason, then one field drop that says every one
+    failed (spec 0011, AC-11); never `uncited_value`."""
     lines = _all_absent_except(
         vehicle_make=ScriptedLine("vehicle_make", "Kia", [Cite(3, 4, "wrong text")])
     )
-    assert _parse(lines).drops == (Drop(FieldName.VEHICLE_MAKE, "text_mismatch"),)
+    assert _parse(lines).drops == (
+        Drop(FieldName.VEHICLE_MAKE, "text_mismatch"),
+        Drop(FieldName.VEHICLE_MAKE, "all_citations_dropped"),
+    )
 
 
 def test_a_not_allowed_choice_is_not_also_uncited() -> None:

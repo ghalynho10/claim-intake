@@ -83,6 +83,7 @@ def test_pkt_001_gives_a_pending_claim_with_cited_fields(
                 "name": name.value,
                 "evidence_status": "absent",
                 "value": None,
+                "unproven_reason": None,
                 "citations": [],
             }
             continue
@@ -136,7 +137,15 @@ def test_a_node_log_line_carries_the_claim_id(
     finished = extract_log.events("extraction.finished")
     assert len(finished) == 1
     assert getattr(finished[0], "claim_id", None) == str(claim_id)
-    assert finished[0].event_data == {"status": "pending_review", "found": 15, "absent": 4}
+    assert finished[0].event_data == {
+        "status": "pending_review",
+        "found": 15,
+        "absent_plain": 4,
+        "unreadable": 0,
+        "conflicting": 0,
+        "ambiguous": 0,
+        "unproven": 0,
+    }
 
 
 def test_every_extraction_log_line_carries_the_request_and_claim_ids(

@@ -1,17 +1,17 @@
 {
   "packet_id": "pkt-059",
-  "request_fingerprint": "b3fe5676f6cf4b5c9314f4f35674b47cd172bae8a678db8fab073f44370a302b",
-  "prompt_label": "intake-v2",
-  "prompt_hash": "cb6a767837cf",
+  "request_fingerprint": "f26d97e27bc244b2e3c3cd1fe859e49e0d696d501cd351923c6c186b294f3170",
+  "prompt_label": "intake-v3",
+  "prompt_hash": "5ff7c71d75fc",
   "model": "claude-sonnet-5-5",
   "effort": "medium",
   "max_tokens": 2000,
   "max_attempts": 2,
-  "recorded_on": "2026-12-17",
+  "recorded_on": "2026-12-19",
   "attempts": 1,
   "outcome": "succeeded",
   "raw_reply": {
-    "id": "msg_011Ci7oFQ4dU93a6BttTKPPk",
+    "id": "msg_011CiCH4Eb5qJXWuRMd4KuXt",
     "container": null,
     "content": [
       {
@@ -41,15 +41,6 @@
       },
       {
         "citations": [
-          {
-            "cited_text": "From: Tomas Quintero <zj5013@example.com>",
-            "document_index": 0,
-            "document_title": null,
-            "end_block_index": 1,
-            "file_id": null,
-            "start_block_index": 0,
-            "type": "content_block_location"
-          },
           {
             "cited_text": "Tomas Quintero",
             "document_index": 0,
@@ -359,8 +350,8 @@
       "cache_creation_input_tokens": 0,
       "cache_read_input_tokens": 0,
       "inference_geo": "global",
-      "input_tokens": 2248,
-      "output_tokens": 560,
+      "input_tokens": 2376,
+      "output_tokens": 556,
       "output_tokens_details": {
         "thinking_tokens": 0
       },

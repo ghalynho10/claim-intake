@@ -1,17 +1,17 @@
 {
   "packet_id": "pkt-030",
-  "request_fingerprint": "81ebb0a80d136af6eeaea4818d09ae4534de6f50aea95cf47b3794cb8fe1b97e",
-  "prompt_label": "intake-v2",
-  "prompt_hash": "cb6a767837cf",
+  "request_fingerprint": "741d496553a16045ed8d8e39a1667a6dbd556980c5494f9d2b38de8ad6cf9806",
+  "prompt_label": "intake-v3",
+  "prompt_hash": "5ff7c71d75fc",
   "model": "claude-sonnet-5-5",
   "effort": "medium",
   "max_tokens": 2000,
   "max_attempts": 2,
-  "recorded_on": "2026-12-17",
+  "recorded_on": "2026-12-19",
   "attempts": 1,
   "outcome": "succeeded",
   "raw_reply": {
-    "id": "msg_011Ci7o8tmLPpwcMTKgQfUQz",
+    "id": "msg_011CiCGw89wNpgvn3WyNVF1U",
     "container": null,
     "content": [
       {
@@ -76,7 +76,7 @@
       },
       {
         "citations": null,
-        "text": "\nloss_date: ",
+        "text": "\nloss_date: conflicting ",
         "type": "text"
       },
       {
@@ -92,6 +92,26 @@
           }
         ],
         "text": "2026-04-04",
+        "type": "text"
+      },
+      {
+        "citations": null,
+        "text": " ",
+        "type": "text"
+      },
+      {
+        "citations": [
+          {
+            "cited_text": "Notes: Date of loss also given as 2026-04-01",
+            "document_index": 0,
+            "document_title": null,
+            "end_block_index": 12,
+            "file_id": null,
+            "start_block_index": 11,
+            "type": "content_block_location"
+          }
+        ],
+        "text": "2026-04-01",
         "type": "text"
       },
       {
@@ -330,8 +350,8 @@
       "cache_creation_input_tokens": 0,
       "cache_read_input_tokens": 0,
       "inference_geo": "global",
-      "input_tokens": 2140,
-      "output_tokens": 526,
+      "input_tokens": 2268,
+      "output_tokens": 555,
       "output_tokens_details": {
         "thinking_tokens": 0
       },

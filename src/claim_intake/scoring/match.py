@@ -6,8 +6,10 @@ choice words); names and text must match after case and spacing are ignored.
 Any change here is a new `SCORING_VERSION` in `score.py`.
 
 A key the document leaves unsettled (`conflicting`, `ambiguous`, `unreadable`)
-has no one right value, so it is scored on whether the parser ended with any
-value at all (spec 0010): `withheld` when it did not, `asserted` when it did.
+has no one right value. It is `correct` when the parser kept the key's own
+state, `wrong_state` for another state, `withheld` with no value and no state,
+and `asserted` with a value (specs 0010 and 0011). A state on a found or absent
+key is `false_state`, an error inside the accuracy rate.
 """
 
 from enum import StrEnum
@@ -29,6 +31,10 @@ class Label(StrEnum):
     # Unsettled keys (spec 0010): never part of the accuracy rate.
     WITHHELD = "withheld"
     ASSERTED = "asserted"
+    # Spec 0011. `wrong_state` is on an unsettled key, outside the rate;
+    # `false_state` is a state on a found or absent key, inside it.
+    WRONG_STATE = "wrong_state"
+    FALSE_STATE = "false_state"
 
 
 # The key statuses with no one right value: the document holds two candidates,
@@ -36,8 +42,11 @@ class Label(StrEnum):
 UNSETTLED_STATUSES = frozenset(
     {EvidenceStatus.CONFLICTING, EvidenceStatus.AMBIGUOUS, EvidenceStatus.UNREADABLE}
 )
-# Labels the per field accuracy rate counts, in its numerator or denominator.
-RATED_LABELS = frozenset({Label.CORRECT, Label.WRONG_VALUE, Label.MISSED, Label.FALSE_FIND})
+# Labels the per field accuracy rate counts, in its numerator or denominator,
+# on a found or absent key only: `correct` on an unsettled key is outside it.
+RATED_LABELS = frozenset(
+    {Label.CORRECT, Label.WRONG_VALUE, Label.MISSED, Label.FALSE_FIND, Label.FALSE_STATE}
+)
 
 
 def _surface_value(field: FieldName, got: str) -> str | None:
@@ -66,12 +75,17 @@ def value_matches(field: FieldName, got: str, expected: str) -> bool:
 
 
 def field_label(field: FieldName, expected: ExpectedField, parsed: ParsedField) -> Label:
-    """The one label for this field: the key's status against the parser's value."""
+    """The one label for this field: the key's status against the parser's
+    state and value, in spec 0011's order."""
     if expected.field is not field or parsed.name is not field:
         raise ValueError(f"{field.value}: key or parsed field is for another field")
     got = parsed.value
     if expected.status in UNSETTLED_STATUSES:
+        if parsed.state is not None:
+            return Label.CORRECT if parsed.state is expected.status else Label.WRONG_STATE
         return Label.WITHHELD if got is None else Label.ASSERTED
+    if parsed.state is not None:
+        return Label.FALSE_STATE
     if expected.status is EvidenceStatus.ABSENT:
         return Label.CORRECT if got is None else Label.FALSE_FIND
     if expected.value is None:
